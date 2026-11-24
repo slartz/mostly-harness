@@ -1,0 +1,38 @@
+{
+  "mode": {
+    "taskoutput": "enforce",
+    "agentmodel": "enforce",
+    "readsize": "enforce",
+    "pdf": "enforce",
+    "budget": "enforce",
+    "reread": "enforce"
+  },
+  "exempt_paths": [],
+  "read_max_bytes": 150000,
+  "budget_calls": 150,
+  "budget_allowed_after": [
+    "Write",
+    "Edit",
+    "apply_patch",
+    "write_file",
+    "mcp__filesystem__write_file",
+    "SendMessage",
+    "send_message",
+    "collaboration.send_message"
+  ],
+  "reread_window_min": 60,
+  "reread_grace_sec": 120,
+  "context_soft": 300000,
+  "context_hard": 500000,
+  "state_dir": null,
+  "sessions_dir": "~/.codex/sessions",
+  "attribution_verified": false,
+  "attribution_probe": false,
+  "attribution_tail_bytes": 262144,
+  "attribution_head_bytes": 65536,
+  "attribution_max_files": 96,
+  "attribution_retry_count": 6,
+  "attribution_retry_delay_sec": 0.05,
+  "usage_record_max_bytes": 262144,
+  "debug": false
+}

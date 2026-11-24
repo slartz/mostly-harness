@@ -1,0 +1,58 @@
+# Guard hooks
+
+Harness-level enforcement of the token-waste rules from the 2026-09-13 usage
+analysis. Hooks are global, so they
+apply to the main session and to every subagent, in the desktop app, the CLI,
+and the SDK-driven scheduled tasks alike.
+
+| File | Event | Purpose |
+|---|---|---|
+| `guard.py` | PreToolUse (all tools) | Blocks or logs the six waste patterns below |
+| `context_guard.py` | UserPromptSubmit | Three-tier context nudge: soft at `context_soft` (FYI), hard at `context_hard` (finish, then stop), critical at `context_critical` (pause and ask once) |
+| `guard.json` | — | Modes and thresholds; edit and it takes effect on the next call |
+| `install.py` | — | Wires both into `~/.claude/settings.json` (`--remove` undoes it) |
+
+Log of every decision: `~/.claude/hooks/state/guard.log`
+(`ENFORCE` = blocked, `WARN` = would have blocked, `NUDGE` = context line injected,
+`DEBUG` = raw hook input, only while `"debug": true`).
+
+## Rules
+
+| Rule | Trigger | What the model is told |
+|---|---|---|
+| `taskoutput` | Read or Bash on a background task's `tasks/*.output` | Don't poll; wait for the notification, use Monitor, or spawn synchronously |
+| `agentmodel` | Agent spawn with no `model` (fork exempt) | Set the model explicitly, cheapest tier the logic needs |
+| `readsize` | Read of a file > `read_max_bytes` with no `limit` (images exempt) | Use offset/limit, or grep/sed through Bash |
+| `pdf` | Read of a `.pdf` with no `pages` | Read ≤ 20 pages per call or extract text |
+| `budget` | Subagent past `budget_calls` API calls | Only Write/Edit/SendMessage/SubagentHandback remain; write the deliverable and hand back |
+| `reread` | Unbounded Read of a file already read, unchanged, within `reread_window_min` | It's in context; an identical re-issue within `reread_grace_sec` passes (post-compaction escape) |
+| context (soft) | Last call's context ≥ `context_soft` (400k), once per 100k band crossed | FYI only: one line, worth considering a compact when the cycle completes; keep working |
+| context (hard) | Last call's context ≥ `context_hard` (600k), every prompt | Finish the current request, then stop; no new work unless the user explicitly says to continue |
+| context (critical) | Last call's context ≥ `context_critical` (750k), once at crossing, then FYI per 50k | Pause: don't act on that request, ask the user (compact now / finish this piece / new check-in point) and follow their answer for the rest of the thread. All tiers are silent right after a `compact_boundary` (the last usage record is stale) |
+
+Each rule's mode is `enforce`, `warn`, or `off`. All six are enforced since
+2026-09-13 (the owner's call). `exempt_paths` (default: none) skips `readsize`
+and `pdf` for paths where a scheduled job legitimately reads large PDFs whole.
+
+**How a subagent is identified.** Inside a subagent the hook still receives the
+*parent's* `transcript_path` and `session_id`. Current Claude Code adds
+`agent_id` and `agent_type` to the hook input, and the subagent's transcript is
+`<session>/subagents/agent-<agent_id>.jsonl` — `guard.py` uses that directly
+(since 2026-11-24). On builds that send no `agent_id` it falls back to the old
+lookup: the call's `tool_use_id` in the tail of `<session>/subagents/*.jsonl`
+(newest first), retried for up to ~300 ms because the transcript append is
+asynchronous. That lookup alone was no longer reliable: on 2026-11-24 it
+attributed three of three calls of a short subagent to main. The `budget` rule
+and the per-agent `reread` state depend on this.
+
+`install.py` must be run by the owner: the auto-mode classifier blocks Claude from
+editing `~/.claude/settings.json` or writing under `~/.claude/hooks`.
+
+## Why these six
+
+From 45 days of transcripts: two-thirds of spend was cache reads of 200k–1M
+contexts; 90% of repeated tool calls were inside subagents, the worst a
+subagent Reading a task output file 240 times in ten minutes; every one of the
+631 oversized Reads was unbounded; 18% of Read volume was re-reads of
+unchanged files; the median subagent made 23 calls but the top ten made
+242–613 at 400k–684k context, returning as little as 392 characters.

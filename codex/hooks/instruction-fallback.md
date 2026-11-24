@@ -1,0 +1,15 @@
+<!-- BEGIN Codex harness token-waste instruction fallbacks v1 -->
+## Token-waste guards and instruction fallbacks
+
+The owner retains Astra for planning/exceptionally complex tasks, Sol for coding/testing, and Terra for summaries/simple analysis. Efficiency means bounded assignments and less repeated work, not automatic model downgrades.
+
+The shared harness checkout documents Codex guard coverage in `codex/hooks/README.md`. Treat a rule as mechanically active only when its exact hook definition is installed, trusted, and the relevant tool path is verified. Budget and reread enforcement require proven attribution to the calling agent's own rollout; an unknown caller must never be charged to the parent. Observe these instructions even on paths hooks cannot intercept:
+
+- Do not poll background task `tasks/*.output` files or reread raw child rollouts. Use a completion notification or one bounded wait when no useful independent work remains. Avoid repeated list/status calls on unchanged work. A long-running test should save output once and return one result summary with the evidence path.
+- Specify the intended model explicitly when spawning an agent; use `fork_turns="none"` with a self-contained brief when setting a model. Only a genuine requested fork is exempt. If the host cannot combine an explicit model with a fixed role, report that limitation rather than quietly inherit a model. Do not add a coordination round where a single bounded assignment suffices.
+- Read files over 150,000 bytes with a finite line/byte range. Read PDFs with an explicit page range (at most 20 pages per call), or extract only needed text. Arbitrary shell/Python, external readers and hosted tools still follow this instruction where mechanical recognition is incomplete.
+- At 150 recorded API-response updates in an individual subagent, stop exploration; only write/edit the deliverable and report the result or exact remaining work. This counts responses, not tools; unavailable usage is unknown, not zero. Report budget exhaustion so the parent can re-scope a fresh bounded task. Reusing an exhausted agent does not reset its budget. Do not work around the guard through terminal input, tool wrappers or another reader.
+- Do not repeat an unbounded read of an unchanged file in the same agent within 60 minutes. If compaction lost it, one identical reissue within 120 seconds of denial is allowed; otherwise use the retained content or a narrow range.
+- With a reliable latest input-context measurement: at 300k tell the user the number, recommend `$savepoint` then CLI `/compact` (or a fresh task) at the next natural break, and keep working; repeat only upon crossing a new 100k band. At 500k tell the user, finish the current request, then stop starting new work unless explicitly told to continue. A newer compaction makes the old usage stale. Never add cached input to inclusive input tokens, sum cumulative totals as current context, or invent a context meter reading. These configured thresholds may be unreachable with smaller runtime context windows; don't silently change them.
+
+<!-- END Codex harness token-waste instruction fallbacks v1 -->

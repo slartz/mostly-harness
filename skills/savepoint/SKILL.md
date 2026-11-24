@@ -1,0 +1,179 @@
+---
+name: savepoint
+description: >-
+  Sync all project docs and create a resumable session savepoint. Use when the
+  user invokes /savepoint, asks to "wrap up" / "wrap-up" / "wrapup" a session or
+  a stretch of work, says "checkpoint the session" or "checkpoint our work",
+  wants a session summary before running /compact, or asks to update the
+  journal/docs at the end of a work stretch. Updates JOURNAL, REQUIREMENTS,
+  DESIGN, BACKLOG, TESTS, SECURITY, AGENTS, RUNBOOK (as applicable), writes a
+  reseed summary to cache/sessions/, updates persistent memory, and emits a
+  copy-paste /compact prompt. Do NOT use for a plain "commit this" request, and
+  do not run /compact yourself.
+---
+
+# Savepoint
+
+Like a SQL savepoint: a named point set mid-transaction. Work does not stop —
+the current state is flushed to durable storage so a fresh or post-compact
+session can resume cleanly.
+
+## Inputs
+
+**Guidance** (optional, everything after `/savepoint`): topics to cover in
+extra detail, e.g. `/savepoint we're mid-migration, make sure the retry logic
+and the two open vendor-ticket considerations are fully detailed`. Honor it in both
+the doc updates and the session summary.
+
+If the guidance says not to commit or not to push, skip step 7 accordingly.
+
+## Modes
+
+Detect the mode from the invocation wording:
+
+- **Without compacting** — "without compacting", "no compact", "we keep going",
+  or similar: run steps 1–7 and 9, **skip step 8** (no compact prompt). The
+  summary still lists itself in `chain:`, so the next savepoint's compact
+  prompt covers it. This is the after-every-big-step mode. **Only while
+  context is under the 400k soft ceiling** — a savepoint without a compact is not
+  a cost reset; every call keeps re-reading the whole context. Above that,
+  say so and recommend the default or "and compact" mode instead.
+- **Default** — `/savepoint` alone or with only topical guidance: all steps;
+  the compact prompt is emitted for the user to paste.
+- **And compact** — "and compact", "then compact", or similar: same as
+  default, but make the compact prompt the **very last thing printed**, with
+  an explicit "paste this into /compact now" line above it. You CANNOT run
+  /compact yourself — it is strictly user-invoked; never claim you compacted.
+
+## Steps
+
+### 1. Timestamp
+
+Run `date -u` (never infer the time). All timestamps below are UTC.
+
+### 2. Project check
+
+The cwd must look like a project under the standard convention: `JOURNAL.md`
+present at minimum, ideally the canonical 8 (`AGENTS.md`, `CLAUDE.md`,
+`REQUIREMENTS.md`, `DESIGN.md`, `BACKLOG.md`, `TESTS.md`, `SECURITY.md`,
+`JOURNAL.md`).
+
+If it does not, **stop and flag it** — do not improvise a project structure.
+Ask whether to (a) abort, (b) write a summary-only file to the session
+scratchpad, or (c) proceed anyway in this directory.
+
+### 3. Establish the window ("since the last savepoint")
+
+The savepoint's own artifacts are the anchors — there is no hidden state:
+
+1. List `cache/sessions/` and read the frontmatter of the most recent summary,
+   if any.
+2. Look at the current context for the newest of: (a) that summary being
+   written earlier in this session, (b) a compact summary containing a
+   `post-savepoint <filename>` marker.
+3. The window is everything in context **after** that anchor. No anchor (first
+   savepoint in this project, or a fresh session) → the whole visible context
+   is the window.
+
+### 4. Update project docs
+
+Update **only** files where something in the window actually changed their
+content — no touch-everything churn. Candidates: the canonical 8, plus
+`RUNBOOK.md` and any other project-specific docs (e.g. `PIPELINES.md`) **if
+they already exist**.
+
+- `JOURNAL.md`: dated entries, newest first, in the standard format
+  (`[YYYY-MM-DD] **Decision/Problem/Lesson/Change** — ...`). Cover decisions,
+  trade-offs, non-trivial problems solved, and lessons from the window.
+- `BACKLOG.md`: move finished items, update in-progress status. New bugs
+  discovered but never discussed with the user go in the chat report, not
+  silently into the backlog.
+- `REQUIREMENTS.md` / `DESIGN.md`: only if requirements or architecture
+  actually changed in the window.
+- `TESTS.md` / `SECURITY.md` / `AGENTS.md` / `CLAUDE.md` / `RUNBOOK.md`:
+  update if the window changed what they describe.
+
+**Missing canonical files: flag in the chat report — do not create them.**
+
+### 5. Write the session summary
+
+Path: `cache/sessions/YYYY-MM-DD-HHMM-<slug>.md` (UTC timestamp, short kebab
+slug for the work stretch). Create `cache/sessions/` if needed.
+
+Frontmatter:
+
+```yaml
+---
+date: <UTC ISO timestamp>
+project: <project name>
+anchor: <previous summary filename, "compact:<filename>", or "session-start">
+previous: <previous summary filename or none>
+chain: [<summary filenames since the last compact, oldest first, incl. this>]
+open-threads: [<short labels of in-flight work>]
+---
+```
+
+Body — concise but reseedable (a fresh session reading only this file plus the
+project docs must be able to resume): state of work, key decisions with
+rationale, files touched, next steps, gotchas/landmines, and any
+guidance-emphasized detail. Not a transcript; not a tweet.
+
+**Required last section — `## Confirm before acting`.** The summary is a
+secondary source: a resuming session cannot ask what it meant, and anything
+wrong or missing is invisible. So list 2–4 concrete checks whose output proves
+the recorded state — e.g. `git status --short && git log -1 --oneline`, the
+served/deployed check, the test-verdict command — plus every in-flight agent
+or background task by id and what to look for. The resuming session runs
+these first and reconciles any drift with the user before touching anything.
+
+**Gitignore:** ensure the summary can never be committed. If the project is a
+git repo and `cache/` isn't ignored, add `cache/*` (that exact pattern, not
+`cache/`, so future negations like `!cache/x.json` work) to `.gitignore` and
+say so in the report. If the directory isn't its own git repo, note that and
+skip step 7.
+
+### 6. Memory pass
+
+Update persistent memory (`~/.claude/projects/.../memory/`): bring the
+relevant `project_*` memory up to the current status, and capture any feedback
+or corrections the user gave during the window as `feedback_*` memories.
+Update the MEMORY.md index. Skip silently if nothing durable emerged.
+
+### 7. Commit and push
+
+Unless told not to: stage **only the doc files updated in step 4** (plus the
+`.gitignore` edit if made — never `cache/`, never unrelated pre-existing
+changes), commit as `docs: savepoint YYYY-MM-DD <slug>`, and push to all
+remotes. Never a prod branch, per standing rules.
+
+### 8. Emit the compact prompt (skip in "without compacting" mode)
+
+Print a fenced code block the user can paste into `/compact`. Do NOT prefix it with
+`/compact` — the desktop app treats a pasted block as content, so the command never fires.
+Template (fill in; if `chain` has more than one file, list them all,
+newest first):
+
+```
+Preserve in full detail: <current task state, active constraints, in-flight
+items, guidance-emphasized topics>. A savepoint was just taken: include the
+exact line "post-savepoint <filename(s)>" in the summary. On resume, re-read
+cache/sessions/<filename> (and <older chained filenames>), then run its
+"Confirm before acting" checks and reconcile any drift with the user before
+continuing.
+```
+
+The `post-savepoint` marker is what lets the next savepoint detect that a
+compact happened; the chain ensures earlier uncompacted savepoints are not
+lost.
+
+### 9. Chat report
+
+End with a short report: one line per doc updated (what changed), summary file
+path, flags (missing canonical files, gitignore added, not-a-repo), commit +
+push result, and memory updates made.
+
+Then, under **"Review before compacting"**, print the summary's `open-threads`
+and its next-steps list verbatim — the compact summary and the next session
+are built from these, and the file is only useful if it is read before it is
+used. One line: "correct anything wrong now, then paste the prompt below."
+Then the compact prompt block, last.

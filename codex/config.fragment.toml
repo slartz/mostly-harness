@@ -1,0 +1,11 @@
+# Generated from codex/model_contract.py; do not edit by hand.
+# Merge selected keys; never replace the existing config.toml.
+model = "gpt-6.2-astra"
+model_reasoning_effort = "high"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+
+# Concrete role model/effort defaults are rendered from the same reviewed mapping.
+# Do not add permission globs, credentials, MCP env, or imported history.

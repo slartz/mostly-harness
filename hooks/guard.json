@@ -1,0 +1,25 @@
+{
+  "mode": {
+    "taskoutput": "enforce",
+    "agentmodel": "enforce",
+    "readsize": "enforce",
+    "pdf": "enforce",
+    "budget": "enforce",
+    "reread": "enforce"
+  },
+  "exempt_paths": [],
+  "read_max_bytes": 150000,
+  "budget_calls": 150,
+  "budget_allowed_after": [
+    "Write",
+    "Edit",
+    "SendMessage",
+    "SubagentHandback"
+  ],
+  "reread_window_min": 60,
+  "reread_grace_sec": 120,
+  "context_soft": 400000,
+  "context_hard": 600000,
+  "context_critical": 750000,
+  "debug": false
+}

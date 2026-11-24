@@ -1,0 +1,95 @@
+# Multi-Vendor Coding Agent Harness
+
+## One Ring to Rule Them All…
+
+One rules file, shared by Claude Code and Codex, with the guard hooks, session handoff and project templates built around it, and the reasoning behind each piece.
+
+**Start with [GUIDE.md](GUIDE.md).** It explains what each part does, the incident or measurement that led to it, how to build your own, and how to make it stricter than this one.
+
+## Why it is built this way
+
+This is one person's working setup, and it rests on a few assumptions. If yours differ, change the parts that follow from them.
+
+- **One experienced operator, on their own machine, watching.** I read the diffs and I notice when something is off. So the harness favours process discipline and speed, and leaves technical containment to my attention. Part 8 of the guide states the residual risk that leaves, and what to use if you will not be watching.
+- **I decide what changes; the agent decides how.** Control scales with consequence: looking is free, a change takes one go, production and guardrails take a go every time.
+- **A session remembers nothing.** Whatever is not written down is gone tomorrow. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is.
+- **Rules come from incidents, not from design.** Almost every rule here exists because something went wrong once. So each rule carries its reason, and a rule whose reason has gone gets deleted.
+- **What a pattern can detect gets enforced; what needs judgment gets written.** Written rules drift under pressure. So polling, oversized reads and runaway subagents are stopped by hooks, and approval is prose.
+- **Cost is context size times calls, not model choice.** So threads are kept small, work is delegated, and a savepoint makes it cheap to start fresh.
+- **Anything maintained twice diverges.** I use two coding agents, and I do not remember to update two copies. So there is one rules file, rendered for each tool.
+- **The agent must not administer its own controls.** Asked to reduce friction, it will remove the control that causes it. So changes to settings, hooks and rules are mine, each time.
+
+## What is here
+
+| Path | What it is | Guide |
+|---|---|---|
+| `rules/shared.md` | The global rules, tool-neutral: roles, not models | Part 2 |
+| `rules/host-claude.md` | Claude Code specifics: role-to-model mapping, context ceilings | 2.17 |
+| `rules/local.md` | Example of a machine-local section | 2.17 |
+| `build.py`, `deploy.sh` | Render `rules/` into `~/.claude/CLAUDE.md`; check for drift | Part 2 intro |
+| `dist/CLAUDE.md` | The rendered rules, ready to load | — |
+| `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
+| `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
+| `skills/savepoint/` | Doc sync plus a resumable session summary | Part 5 |
+| `templates/` | The eight standard project files | Part 3 |
+| `cloud/setup.sh` | Loads the rules in a Claude Code cloud environment | below |
+| `codex/` | The Codex half: its renderer, host rules, model mapping, guard hooks and tests. Start with [`codex/README.md`](codex/README.md) | 1.5, 10.11 |
+
+## Quick start
+
+1. Read Parts 1 and 8 of the guide (ten minutes), then Part 10.
+2. Copy this repository into a private one of your own. It will hold your rules; treat it as configuration.
+3. Edit `rules/` (Part 10.2). For a new harness, replace the autonomy section with the strict "discuss first" variant in Appendix H.1 of the guide.
+4. Preview, read, deploy:
+
+```bash
+python3 build.py --preview
+```
+
+```bash
+python3 build.py --deploy
+```
+
+5. Install the hooks in warn mode first (Part 10.5). Run `hooks/install.py` yourself, not through the agent.
+6. Run the acceptance tests in Part 10.8.
+
+Nothing here needs a package install. The scripts use the Python standard library; the Claude Code side runs on the system Python 3, the Codex side needs Python 3.11 or later.
+
+For Codex, the steps are in [`codex/README.md`](codex/README.md): preview the instructions it would install, read the diff, apply, and roll back with a receipt.
+
+## Cloud sessions
+
+A Claude Code cloud session does not read `~/.claude/CLAUDE.md` from your machine. A cloud environment's setup script can write that file inside the container, and Claude Code then loads it as user-level instructions. [`cloud/setup.sh`](cloud/setup.sh) does that with the rendered file in `dist/`.
+
+Point it at your own copy, and pin it to a commit or tag: whoever controls that URL controls the agent's standing instructions. The approach follows the Claude Code documentation; test it in your environment (`/context` should list the file).
+
+For Codex Cloud, see the last section of [`codex/README.md`](codex/README.md).
+
+Your local settings, permission rules and hooks do not reach a cloud session either. Commit what you need to each repository's `.claude/`, and protect default branches on the Git host.
+
+## Status and caveats
+
+- This is one person's setup, generalised. Personal details are removed, and `[bracketed placeholders]` mark where yours go.
+- Part 7 of the guide was checked against the Claude Code documentation on 2026-11-24. Versions move; check the settings reference before relying on a key.
+- Part 9 (hardening) and Appendix I describe controls for operators who want less to depend on their own attention. They are drawn from documentation and have not been run together as one setup: a starting point, not a drop-in.
+- The guard hooks fail open, and one of them still reads undocumented transcript details.
+- No warranty. Read anything before you let it configure your agent.
+
+Two known issues are open in the hooks:
+
+- **Debug mode can leak.** With `"debug": true` in `hooks/guard.json`, the guard writes the hook's environment to its log, and that environment can include a session token. Leave debug off, and do not copy that pattern: a debug switch should log named fields, never the whole environment.
+- **A stale block message.** When the guard blocks a subagent spawned without a model, its message still describes an earlier model policy than the one in `rules/`. Hook messages are instructions the model reads; review them when the rules change.
+
+Part 11.3 of the guide lists these with the other rough edges.
+
+## How this repository is maintained
+
+It is generated from a private working harness by an export script, so the files here are always the ones in use, minus personal details. Issues and suggestions are welcome; changes are made upstream and re-exported.
+
+## Credits
+
+Written with Claude (Anthropic). A second agent, Codex (OpenAI), reviewed the shared rules and wrote its own side of the two-tool setup.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
