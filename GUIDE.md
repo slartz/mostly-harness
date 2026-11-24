@@ -116,7 +116,7 @@ What makes it work:
 
 - **The shared file appears byte for byte in both outputs.** No transformation, no "equivalent wording". Verifying that the two tools run the same rules is a substring check.
 - **The shared file names roles, never models** (planner, executor, summarizer), and no tool's commands or mechanics. Each tool's own file maps roles to its models and describes how that tool works.
-- **Each tool has its own renderer, preview, diff, backup and rollback.** Neither side edits the other's code or installed files. The second tool's renderer reads the shared file and nothing else from this repository.
+- **Each tool has its own renderer, preview, diff, backup and rollback.** Neither side edits the other's code or installed files. The Codex renderer takes `rules/shared.md` as its only input from the Claude side.
 - **A preview is bound to the source it was built from.** The second tool's renderer records what it rendered from and refuses to apply if the shared file changed after the preview was reviewed.
 - **Both sides go live together**, after both previews have been read.
 - **Corrections flow to the shared source**, whichever tool received them (2.13).
@@ -869,6 +869,7 @@ Events (selection): `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUs
 
 - **Matcher:** `"*"`, `""` or omitted = all tools. A plain name or `A|B` matches exactly; anything else is an *unanchored* regular expression (`Edit.*` also matches `NotebookEdit`).
 - **Input on stdin** for `PreToolUse`: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id` — **plus `agent_id` and `agent_type` when the call comes from a subagent.** *(The original's guard uses `agent_id`, and keeps a transcript search only as a fallback for older builds — Part 6.3.)*
+- **`onFailure`:** `"block"` makes the action stop when the hook itself fails — a crash, a timeout, a command that cannot start — and not only when it exits 2. It needs Claude Code 2.1.295 or later; the default is `"continue"`, which is why a cost guard fails open and a security guard has to ask for this explicitly.
 - **Exit codes:** `0` = allow (and any JSON on stdout is applied); `2` = block, stderr shown to the model; **any other code = non-blocking error and the action proceeds** — unless the hook entry sets `"onFailure": "block"`. That one field is the difference between a guard that fails open and one that fails closed.
 - **JSON alternative** (exit 0): `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny" | "ask" | "allow", "permissionDecisionReason": "…"}}`. A hook's "allow" never overrides a `deny` or `ask` rule.
 - `UserPromptSubmit` and `SessionStart`: plain stdout is added to the model's context.
@@ -1477,7 +1478,7 @@ Appendices A to F are the harness itself, and the files are in this repository. 
 - [`rules/host-claude.md`](rules/host-claude.md) — Claude Code only
 - [`rules/local.md`](rules/local.md) — this machine only (an example)
 
-`build.py` (Appendix F) concatenates them in that order under a generated-file header; [`dist/CLAUDE.md`](dist/CLAUDE.md) is the result for the first two. Edit before deploying (Part 10.2). If you are starting out, replace the "Autonomy — What Needs a Go" section with the strict variant in Appendix H.1.
+`build.py` (Appendix F) concatenates them in that order under a generated-file header; [`dist/CLAUDE.md`](dist/CLAUDE.md) is the result for the first two, written by `build.py --dist`. Edit before deploying (Part 10.2). If you are starting out, replace the "Autonomy — What Needs a Go" section with the strict variant in Appendix H.1.
 
 ## Appendix B — Project templates (`templates/`)
 

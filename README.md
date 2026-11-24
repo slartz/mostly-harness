@@ -27,7 +27,7 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 | `rules/host-claude.md` | Claude Code specifics: role-to-model mapping, context ceilings | 2.17 |
 | `rules/local.md` | Example of a machine-local section | 2.17 |
 | `build.py`, `deploy.sh` | Render `rules/` into `~/.claude/CLAUDE.md`; check for drift | Part 2 intro |
-| `dist/CLAUDE.md` | The rendered rules, ready to load | — |
+| `dist/CLAUDE.md` | The rendered rules without the machine-local file, written by `build.py --dist` | — |
 | `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
 | `tests/` | Tests for the hooks and the installer: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
