@@ -29,6 +29,7 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 | `build.py`, `deploy.sh` | Render `rules/` into `~/.claude/CLAUDE.md`; check for drift | Part 2 intro |
 | `dist/CLAUDE.md` | The rendered rules, ready to load | — |
 | `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
+| `tests/` | Tests for the hooks and the installer: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
 | `skills/savepoint/` | Doc sync plus a resumable session summary | Part 5 |
 | `templates/` | The eight standard project files | Part 3 |
@@ -75,12 +76,11 @@ Your local settings, permission rules and hooks do not reach a cloud session eit
 - The guard hooks fail open, and one of them still reads undocumented transcript details.
 - No warranty. Read anything before you let it configure your agent.
 
-Two known issues are open in the hooks:
+One known issue is open in the hooks:
 
-- **Debug mode can leak.** With `"debug": true` in `hooks/guard.json`, the guard writes the hook's environment to its log, and that environment can include a session token. Leave debug off, and do not copy that pattern: a debug switch should log named fields, never the whole environment.
-- **A stale block message.** When the guard blocks a subagent spawned without a model, its message still describes an earlier model policy than the one in `rules/`. Hook messages are instructions the model reads; review them when the rules change.
+- **Debug mode can leak.** With `"debug": true` in `hooks/guard.json`, the guard writes the hook's environment and the first few hundred characters of each tool input to its log. The environment can include a session token, and the tool input can include file contents or command text. Leave debug off, and do not copy that pattern: a debug switch should log named fields, never the whole environment.
 
-Part 11.3 of the guide lists these with the other rough edges.
+Part 11.3 of the guide lists it with the other rough edges.
 
 ## How this repository is maintained
 

@@ -20,12 +20,12 @@ Log of every decision: `~/.claude/hooks/state/guard.log`
 
 | Rule | Trigger | What the model is told |
 |---|---|---|
-| `taskoutput` | Read or Bash on a background task's `tasks/*.output` | Don't poll; wait for the notification, use Monitor, or spawn synchronously |
-| `agentmodel` | Agent spawn with no `model` (fork exempt) | Set the model explicitly, cheapest tier the logic needs |
-| `readsize` | Read of a file > `read_max_bytes` with no `limit` (images exempt) | Use offset/limit, or grep/sed through Bash |
+| `taskoutput` | Read or Bash on a background task's `tasks/*.output` | Don't poll; wait for the notification or use Monitor |
+| `agentmodel` | Agent spawn with no `model` (fork exempt) | Set the model explicitly: sonnet for sweeps and summaries, opus for execution, fable for judgment deliverables |
+| `readsize` | Read of a file > `read_max_bytes` with no `limit` or `pages` (images exempt) | Use offset/limit, or grep/sed through the shell |
 | `pdf` | Read of a `.pdf` with no `pages` | Read ≤ 20 pages per call or extract text |
 | `budget` | Subagent past `budget_calls` API calls | Only Write/Edit/SendMessage/SubagentHandback remain; write the deliverable and hand back |
-| `reread` | Unbounded Read of a file already read, unchanged, within `reread_window_min` | It's in context; an identical re-issue within `reread_grace_sec` passes (post-compaction escape) |
+| `reread` | Unbounded Read (no `limit`, `offset` or `pages`) of a file already read, unchanged, within `reread_window_min` | It's in context; an identical re-issue within `reread_grace_sec` passes (post-compaction escape) |
 | context (soft) | Last call's context ≥ `context_soft` (400k), once per 100k band crossed | FYI only: one line, worth considering a compact when the cycle completes; keep working |
 | context (hard) | Last call's context ≥ `context_hard` (600k), every prompt | Finish the current request, then stop; no new work unless the user explicitly says to continue |
 | context (critical) | Last call's context ≥ `context_critical` (750k), once at crossing, then FYI per 50k | Pause: don't act on that request, ask the user (compact now / finish this piece / new check-in point) and follow their answer for the rest of the thread. All tiers are silent right after a `compact_boundary` (the last usage record is stale) |
@@ -44,6 +44,11 @@ lookup: the call's `tool_use_id` in the tail of `<session>/subagents/*.jsonl`
 asynchronous. That lookup alone was no longer reliable: on 2026-11-24 it
 attributed three of three calls of a short subagent to main. The `budget` rule
 and the per-agent `reread` state depend on this.
+
+`install.py` writes each hook command as `[ -f PATH ] || exit 0; exec python3 PATH`
+(PATH shell-quoted), so a moved or deleted checkout allows tool calls instead of
+blocking them all. It recognises entries from earlier installs by script name and
+replaces them, creates `settings.json` if it is missing, and writes it atomically.
 
 `install.py` must be run by the owner: the auto-mode classifier blocks Claude from
 editing `~/.claude/settings.json` or writing under `~/.claude/hooks`.

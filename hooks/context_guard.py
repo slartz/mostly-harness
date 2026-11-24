@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook — context-ceiling nudge, two tiers.
+"""UserPromptSubmit hook — context-ceiling nudge, three tiers.
 
 Reads the last API usage record in the session transcript (context carried =
-input + cache_creation + cache_read) and injects one line into the turn:
+input + cache_creation + cache_read) and injects one line into the turn.
+Thresholds come from guard.json ("context_soft", "context_hard",
+"context_critical"); the defaults below apply only if it cannot be read.
 
   soft ceiling (default 400k): FYI only, one line, worth considering a compact when
-      the current cycle completes; work continues normally. Fires when a 100k band is first crossed
-      (300k, 400k, ...), not on every prompt.
+      the current cycle completes; work continues normally. Fires when a 100k band at or
+      above the soft ceiling is first crossed (400k, 500k, ...), not on every prompt.
   hard ceiling (default 600k): compact now. Finish the current request, then stop
       and do not start new work unless the user explicitly says to keep going.
       Fires on every prompt while above it.
@@ -18,8 +20,8 @@ input + cache_creation + cache_read) and injects one line into the turn:
 Quiet right after a compaction: if a `compact_boundary` record is newer than the
 last usage record, the number would be stale, so nothing is printed.
 
-Never blocks (always exit 0). Thresholds: guard.json ("context_soft",
-"context_hard", "context_critical"). Per-session band state: ~/.claude/hooks/state/context-<session>.json
+Never blocks (always exit 0). Per-session band state: ~/.claude/hooks/state/context-<session>.json
+(a session_id outside [A-Za-z0-9_-] is not used in a file name: the hook stays silent).
 Log: ~/.claude/hooks/state/guard.log
 """
 import json
@@ -72,7 +74,7 @@ def load_conf():
 
 
 def band_state(session):
-    path = os.path.join(STATE, f"context-{session or 'unknown'}.json")
+    path = os.path.join(STATE, f"context-{session}.json")
     try:
         with open(path) as f:
             d = json.load(f)
@@ -106,6 +108,10 @@ def main():
         return 0
     soft, hard, crit = load_conf()
     session = data.get("session_id")
+    if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", session):
+        # No safe file name for the band state; without state the tiers would repeat, so stay silent.
+        log(f"SKIP context-guard: unusable session_id {str(session)[:40]!r}")
+        return 0
     ctx = last_context(data.get("transcript_path") or "")
     path, last_band, last_crit = band_state(session)
     if ctx is None or ctx < soft:

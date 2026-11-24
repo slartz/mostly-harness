@@ -740,7 +740,7 @@ The thresholds were tuned from data, twice: an initial single 150k ceiling nagge
 
 ### The installer
 
-`install.py` edits `~/.claude/settings.json` idempotently, takes a timestamped backup first, and supports `--remove`. **The human runs it, not the agent** — in the original, the auto-mode safety classifier blocks the agent from editing its own settings or writing under `~/.claude/hooks`. That is the right instinct, and Part 9.1 makes it structural.
+`install.py` edits `~/.claude/settings.json` idempotently, takes a timestamped backup first, and supports `--remove`. The command it writes exits 0 when the script is missing and quotes the path. An earlier version did neither, and an external review pointed out what that meant: if the checkout moved, Python would exit with code 2 on the missing file, a `PreToolUse` hook reads exit code 2 as "block", and a guard designed to fail open would have blocked every tool call. The hooks now have a test suite (`tests/`) that covers this. **The human runs it, not the agent** — in the original, the auto-mode safety classifier blocks the agent from editing its own settings or writing under `~/.claude/hooks`. That is the right instinct, and Part 9.1 makes it structural.
 
 ## 6.4 Attention hooks
 
@@ -1317,7 +1317,7 @@ New session → type `/savepoint` in a scratch project to confirm it is listed. 
 
 ## 10.5 Install the guard hooks — in warn mode first
 
-1. In `hooks/guard.json`, set `readsize`, `pdf`, `budget` and `reread` to `"warn"`; leave `taskoutput` and `agentmodel` on `"enforce"`. Set `exempt_paths` to `[]`.
+1. In `hooks/guard.json`, `readsize`, `pdf`, `budget` and `reread` ship in `"warn"`, and `taskoutput` and `agentmodel` in `"enforce"`. Leave them that way for the first week; `exempt_paths` starts empty.
 2. Run the installer **yourself, in your own terminal** — not through Claude:
 
 ```bash
@@ -1453,8 +1453,8 @@ journal entry in the harness repo: what changed and why
 7. **The `@AGENTS.md` import was adopted from the documentation.** Verify it in your version with acceptance test 18 before relying on it.
 8. **Fixed prompt overhead is unmanaged.** The second usage analysis found that the fixed floor — system prompt, tool schemas, plugin and connector descriptions, rules, memory index — was about 30% of all context re-reads. Every connector and plugin you enable is paid for on every call, in every project. Enable per project, not globally; that is also the least-privilege answer. The global rules themselves grew from about 20 KB to about 26 KB in the rewrite; that is the price of moving the learned rules out of memory, and a reason to keep pruning.
 9. **Two tools means a coupling.** A change to the shared file is not live for the second tool until its side re-renders, and the shared file has a byte budget set by the other tool's limit. Nothing reminds you; the weekly check should cover both sides.
-10. **A hook's debug mode can leak.** The guard's debug option writes the hook's environment to its log, and that environment included a session token. A debug switch on a security-adjacent script should log named fields, never the whole environment. Found during the November 2026 review; not yet fixed in the original, and worth checking in anything you copy.
-11. **Enforcement messages lag the rules.** The guard's block message for a model-less spawn still describes the previous model policy. Hook messages are instructions the model reads; review them whenever the rules change.
+10. **A hook's debug mode can leak.** The guard's debug option writes the hook's environment and the first few hundred characters of each tool input to its log, and that environment included a session token. A debug switch on a security-adjacent script should log named fields, never the whole environment. Found during the November 2026 review; not yet fixed in the original, and worth checking in anything you copy.
+11. **Hook messages are instructions.** A block message describing an older model policy stayed in the guard for weeks after the rules had changed, until an external review caught it. The messages a hook prints are text the model acts on; review them whenever the rules change.
 
 ## 11.4 Principles to hold on to when you change things
 

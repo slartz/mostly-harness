@@ -7,7 +7,7 @@ Applies to the main session AND every subagent (hooks are global).
 Rules (each independently switchable in guard.json: "enforce" | "warn" | "off"):
   taskoutput  Read/Bash on a background task's .output transcript (the polling loop).
   agentmodel  Agent spawn without an explicit `model` (house rule).
-  readsize    Read of a large file with no `limit` (Read has no output ceiling; Bash does).
+  readsize    Read of a large file with no `limit` or `pages` (images exempt).
   pdf         Read of a .pdf without `pages`.
   budget      Subagent past its API-call budget — only Write/Edit/SendMessage remain.
   reread      Unbounded Read of a file already read, unchanged, in this agent's context.
@@ -16,10 +16,12 @@ Exit 2 + stderr = block (the message is shown to the model). Exit 0 = allow.
 "warn" logs what would have been blocked without blocking — the dry-run mode.
 Log: ~/.claude/hooks/state/guard.log
 """
+import fcntl
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,9 +58,15 @@ def load_conf():
                 conf["mode"].update(v)
             else:
                 conf[k] = v
-    except Exception:
-        pass
+    except Exception as e:
+        log(f"CONFIG guard.json could not be read ({type(e).__name__}: {str(e)[:120]}); using built-in defaults")
     return conf
+
+
+def under(path, prefix):
+    """True if path is prefix itself or lies inside it (a path-prefix match, not a string one)."""
+    prefix = os.path.expanduser(prefix).rstrip("/")
+    return path == prefix or path.startswith(prefix + "/")
 
 
 def log(line):
@@ -169,36 +177,37 @@ def main():
     ):
         if decide(conf, "taskoutput", agent, tool, path or cmd[:120],
                   "Task .output files are the child's full transcript, and reading one per turn is a polling "
-                  "loop at full context cost. Do not poll. Wait for the task-notification, use Monitor, or "
-                  "spawn with run_in_background:false when nothing else can proceed."):
+                  "loop at full context cost. Do not poll: wait for the task notification, or use Monitor."):
             return 2
 
     # 2. Agent spawn without an explicit model.
     if tool == "Agent" and inp.get("subagent_type") != "fork" and not inp.get("model"):
         if decide(conf, "agentmodel", agent, tool, (inp.get("description") or "")[:80],
                   "Set `model` explicitly on every Agent spawn (house rule: cheapest tier the task's logic "
-                  "needs — sonnet for sweeps/summaries, opus for execution; fable only on the user's word)."):
+                  "needs — sonnet for sweeps and summaries, opus for execution, fable for judgment "
+                  "deliverables such as a plan or a design review)."):
             return 2
 
     # 3/4/6. Read guards.
-    exempt = any(path.startswith(os.path.expanduser(p)) for p in conf.get("exempt_paths", []))
+    exempt = any(under(path, p) for p in conf.get("exempt_paths", []))
     if tool == "Read" and path and not exempt:
         if path.lower().endswith(".pdf") and not inp.get("pages"):
             if decide(conf, "pdf", agent, tool, path,
-                      "PDF Read without `pages`. Read at most 20 pages per call, or extract text via the PDF "
-                      "Tools MCP / a Bash pipeline that prints only what you need."):
+                      "PDF Read without `pages`. Read at most 20 pages per call with `pages`, or extract text "
+                      "with a shell pipeline that prints only what you need."):
                 return 2
         try:
             st = os.stat(path)
             size, mtime = st.st_size, st.st_mtime
         except Exception:
             size, mtime = 0, None
-        unbounded = not inp.get("limit") and not inp.get("offset")
-        if size > conf["read_max_bytes"] and not inp.get("limit") and not path.lower().endswith(IMAGE_EXT):
+        # `pages` bounds a Read just as limit/offset do.
+        unbounded = not inp.get("limit") and not inp.get("offset") and not inp.get("pages")
+        if (size > conf["read_max_bytes"] and not inp.get("limit") and not inp.get("pages")
+                and not path.lower().endswith(IMAGE_EXT)):
             if decide(conf, "readsize", agent, tool, f"{path} size={size}",
-                      f"File is {size // 1024} KB and Read has no output ceiling (Bash output is capped near "
-                      "30k chars). Use offset/limit, or grep / sed -n / head through Bash to pull only the "
-                      "lines you need."):
+                      f"File is {size // 1024} KB, too large to read whole: use offset/limit, or grep / "
+                      "sed -n / head through the shell to pull only the lines you need."):
                 return 2
         if unbounded and mtime is not None and conf["mode"].get("reread", "off") != "off":
             rc = reread_check(conf, agent, tool, path, mtime)
@@ -220,8 +229,49 @@ def main():
 
 def reread_check(conf, agent, tool, path, mtime):
     """Second unbounded Read of an unchanged file within the window is blocked once;
-    an identical re-issue within the grace period passes (post-compaction escape hatch)."""
-    os.makedirs(STATE, exist_ok=True)
+    an identical re-issue within the grace period passes (post-compaction escape hatch).
+    The state update runs under one exclusive lock (parallel Reads must not lose each other's
+    records) and is written atomically; if the lock cannot be taken, the check is skipped."""
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        lock = open(os.path.join(STATE, "reread.lock"), "a")
+    except Exception:
+        return 0
+    try:
+        if not lock_exclusive(lock):
+            log(f"LOCKFAIL reread agent={agent} {path}")
+            return 0
+        block, rec, now = reread_update(conf, agent, path, mtime)
+    except Exception:
+        return 0
+    finally:
+        lock.close()  # releases the flock
+    if block:
+        when = time.strftime("%H:%M UTC", time.gmtime(rec.get("ts", now)))
+        if decide(conf, "reread", agent, tool, path,
+                  f"You already read this file unchanged at {when}; it is in your context. If it was lost to "
+                  "compaction, re-issue this exact Read within 2 minutes and it will pass — otherwise use what "
+                  "you have, or read only the range you need with offset/limit."):
+            return 2
+    return 0
+
+
+def lock_exclusive(f, timeout=2.0):
+    end = time.time() + timeout
+    while True:
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.time() >= end:
+                return False
+            time.sleep(0.01)
+        except Exception:
+            return False
+
+
+def reread_update(conf, agent, path, mtime):
+    """Load, update and atomically rewrite this agent's reread state. Caller holds the lock."""
     sf = os.path.join(STATE, f"reread-{agent}.json")
     try:
         with open(sf) as f:
@@ -245,26 +295,37 @@ def reread_check(conf, agent, tool, path, mtime):
     state[path] = rec
     if len(state) > 400:
         state = dict(sorted(state.items(), key=lambda kv: kv[1].get("ts", 0))[-300:])
+    tmp = None
     try:
-        with open(sf, "w") as f:
+        fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".reread-tmp-")
+        with os.fdopen(fd, "w") as f:
             json.dump(state, f)
+        os.replace(tmp, sf)
+        tmp = None
     except Exception:
         pass
-    # Opportunistic prune of stale per-agent state files.
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+    # Occasional prune (at most once an hour) of stale per-agent state files and leaked temp files.
+    stamp = os.path.join(STATE, ".reread-prune")
     try:
-        for fn in os.listdir(STATE):
-            if fn.startswith("reread-") and now - os.path.getmtime(os.path.join(STATE, fn)) > 2 * 86400:
-                os.remove(os.path.join(STATE, fn))
+        last = os.path.getmtime(stamp)
     except Exception:
-        pass
-    if block:
-        when = time.strftime("%H:%M UTC", time.gmtime(rec.get("ts", now)))
-        if decide(conf, "reread", agent, tool, path,
-                  f"You already read this file unchanged at {when}; it is in your context. If it was lost to "
-                  "compaction, re-issue this exact Read within 2 minutes and it will pass — otherwise use what "
-                  "you have, or read only the range you need with offset/limit."):
-            return 2
-    return 0
+        last = 0
+    if now - last > 3600:
+        try:
+            with open(stamp, "w"):
+                pass
+            for fn in os.listdir(STATE):
+                if fn.startswith(("reread-", ".reread-tmp-")) and now - os.path.getmtime(os.path.join(STATE, fn)) > 2 * 86400:
+                    os.remove(os.path.join(STATE, fn))
+        except Exception:
+            pass
+    return block, rec, now
 
 
 if __name__ == "__main__":

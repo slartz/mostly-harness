@@ -2,10 +2,10 @@
   "mode": {
     "taskoutput": "enforce",
     "agentmodel": "enforce",
-    "readsize": "enforce",
-    "pdf": "enforce",
-    "budget": "enforce",
-    "reread": "enforce"
+    "readsize": "warn",
+    "pdf": "warn",
+    "budget": "warn",
+    "reread": "warn"
   },
   "exempt_paths": [],
   "read_max_bytes": 150000,

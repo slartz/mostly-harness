@@ -144,7 +144,10 @@ Update the MEMORY.md index. Skip silently if nothing durable emerged.
 Unless told not to: stage **only the doc files updated in step 4** (plus the
 `.gitignore` edit if made — never `cache/`, never unrelated pre-existing
 changes), commit as `docs: savepoint YYYY-MM-DD <slug>`, and push to all
-remotes. Never a prod branch, per standing rules.
+non-production remotes. Before the first push in a repository, check what a
+push triggers (branch, remote, CI, deploy): if it deploys production or the
+effect is unknown, commit only and say the push was held. Never a prod branch,
+never a force-push, per standing rules.
 
 ### 8. Emit the compact prompt (skip in "without compacting" mode)
 
