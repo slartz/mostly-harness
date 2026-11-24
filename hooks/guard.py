@@ -232,6 +232,8 @@ def reread_check(conf, agent, tool, path, mtime):
     an identical re-issue within the grace period passes (post-compaction escape hatch).
     The state update runs under one exclusive lock (parallel Reads must not lose each other's
     records) and is written atomically; if the lock cannot be taken, the check is skipped."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", str(agent)):
+        return 0  # no safe state file name (e.g. an odd session_id): skip the check
     try:
         os.makedirs(STATE, exist_ok=True)
         lock = open(os.path.join(STATE, "reread.lock"), "a")
@@ -296,12 +298,14 @@ def reread_update(conf, agent, path, mtime):
     if len(state) > 400:
         state = dict(sorted(state.items(), key=lambda kv: kv[1].get("ts", 0))[-300:])
     tmp = None
+    saved = False
     try:
         fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".reread-tmp-")
         with os.fdopen(fd, "w") as f:
             json.dump(state, f)
         os.replace(tmp, sf)
         tmp = None
+        saved = True
     except Exception:
         pass
     finally:
@@ -325,6 +329,10 @@ def reread_update(conf, agent, path, mtime):
                     os.remove(os.path.join(STATE, fn))
         except Exception:
             pass
+    if block and not saved:
+        # Without the saved denial time the promised retry could never pass: fail open.
+        log(f"UNSAVED reread agent={agent} {path}: state not written, allowing")
+        block = False
     return block, rec, now
 
 

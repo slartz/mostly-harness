@@ -1,26 +1,45 @@
 #!/bin/bash
-# Claude Code attention escalation script
-# Reads hook JSON from stdin to determine timing
+# Claude Code attention escalation: Pop now, then Hero sounds after growing delays until
+# kill-escalation.sh (next to this script) cancels it. Hook JSON on stdin gives session_id
+# and tool_name; one PID file per session. CLAUDE_ESCALATION_SCALE multiplies every delay.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+SELF="$DIR/$(basename "$0")"
+T="${TMPDIR:-/tmp}"
+SCALE="${CLAUDE_ESCALATION_SCALE:-1}"
+[[ "$SCALE" =~ ^[0-9]*\.?[0-9]+$ ]] || SCALE=1
+play() { command -v afplay >/dev/null 2>&1 && afplay "/System/Library/Sounds/$1.aiff" >/dev/null 2>&1; return 0; }
+pause() { sleep "$(awk -v a="$1" -v s="$SCALE" 'BEGIN { printf "%.3f", a * s }')"; }
 
-# Kill any existing escalation (full process tree)
-source ~/.claude/hooks/kill-escalation.sh
-
-# Read hook input to check if this is plan mode
-INPUT=$(cat)
-TOOL_NAME=$(echo "$INPUT" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
-
-# Play initial Pop
-afplay /System/Library/Sounds/Pop.aiff &
-
-if [ "$TOOL_NAME" = "ExitPlanMode" ] || [ "$TOOL_NAME" = "AskUserQuestion" ]; then
-  # Needs reading/thinking: longer timings (120s / 300s)
-  ( sleep 120 && afplay /System/Library/Sounds/Hero.aiff \
-    && sleep 180 && afplay /System/Library/Sounds/Hero.aiff && sleep 0.8 && afplay /System/Library/Sounds/Hero.aiff \
-  ) & echo $! > /tmp/claude-escalation.pid
-else
-  # Quick approval (permissions, MCP tools): 30 / 90 / 180
-  ( sleep 30 && afplay /System/Library/Sounds/Hero.aiff \
-    && sleep 60 && afplay /System/Library/Sounds/Hero.aiff && sleep 0.8 && afplay /System/Library/Sounds/Hero.aiff \
-    && sleep 90 && afplay /System/Library/Sounds/Hero.aiff && sleep 0.8 && afplay /System/Library/Sounds/Hero.aiff && sleep 0.8 && afplay /System/Library/Sounds/Hero.aiff \
-  ) & echo $! > /tmp/claude-escalation.pid
+if [ "$1" = "--run" ]; then
+  # Background sequence. Removes its own PID file when it finishes (unless a newer one replaced it).
+  PIDFILE="${T%/}/claude-escalation-$2.pid"
+  echo "$$" > "$PIDFILE"
+  if [ "$3" = "ExitPlanMode" ] || [ "$3" = "AskUserQuestion" ]; then
+    # Needs reading/thinking: 120 s, then 180 s more
+    pause 120 && play Hero && pause 180 && play Hero && pause 0.8 && play Hero
+  else
+    # Quick approval (permissions, MCP tools): 30 s, then 60 s, then 90 s more
+    pause 30 && play Hero && pause 60 && play Hero && pause 0.8 && play Hero \
+      && pause 90 && play Hero && pause 0.8 && play Hero && pause 0.8 && play Hero
+  fi
+  [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"
+  exit 0
 fi
+
+read -r SESSION TOOL_NAME <<EOF
+$(python3 -c 'import json, re, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {}
+d = d if isinstance(d, dict) else {}
+c = lambda k: re.sub(r"[^A-Za-z0-9_-]", "", str(d.get(k) or ""))
+print(c("session_id") or "nosession", c("tool_name"))' 2>/dev/null)
+EOF
+SESSION="${SESSION:-nosession}"
+
+bash "$DIR/kill-escalation.sh" "$SESSION" </dev/null >/dev/null 2>&1
+play Pop </dev/null >/dev/null 2>&1 &
+bash "$SELF" --run "$SESSION" "$TOOL_NAME" </dev/null >/dev/null 2>&1 &
+echo "$!" > "${T%/}/claude-escalation-$SESSION.pid"
+exit 0

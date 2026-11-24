@@ -174,6 +174,35 @@ class GuardTests(Base):
         self.assertEqual(self.guard({"file_path": path})[0], 0)
         self.assertEqual(self.guard({"file_path": path})[0], 0)
 
+    def test_reread_unsaved_state_fails_open(self):
+        path = self.make_file("small.txt", 100)
+        self.assertEqual(self.guard({"file_path": path})[0], 0)  # first read: state saved
+        os.chmod(self.state, 0o555)  # state dir read-only: the denial cannot be persisted
+        try:
+            rc, err = self.guard({"file_path": path})
+        finally:
+            os.chmod(self.state, 0o755)
+        self.assertEqual(rc, 0, err)
+        with open(os.path.join(self.state, "reread-sess1.json")) as f:
+            self.assertIsNone(json.load(f)[path]["denied_ts"])
+        self.assertEqual(self.guard({"file_path": path})[0], 2)  # writable again: normal block
+
+    def test_reread_unsafe_session_id_skips_check(self):
+        path = self.make_file("small.txt", 100)
+
+        def read(session):
+            body = json.dumps({"tool_name": "Read", "tool_input": {"file_path": path}, "session_id": session})
+            return self.run_script("guard.py", body).returncode
+
+        for sid in ("../evil", "a/b", "x.y"):
+            self.assertEqual(read(sid), 0)
+            self.assertEqual(read(sid), 0)
+        names = os.listdir(self.state) if os.path.isdir(self.state) else []
+        self.assertFalse([n for n in names if n.startswith("reread-")], names)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", "hooks", "evil.json")))
+        self.assertEqual(read("good-1"), 0)
+        self.assertEqual(read("good-1"), 2)  # a clean session id without a transcript is still checked
+
     def test_taskoutput_read_blocked(self):
         rc, err = self.guard({"file_path": os.path.join(self.tmp, "tasks", "x.output")})
         self.assertEqual(rc, 2)

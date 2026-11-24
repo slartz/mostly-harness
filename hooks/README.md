@@ -31,8 +31,9 @@ Log of every decision: `~/.claude/hooks/state/guard.log`
 | context (critical) | Last call's context ≥ `context_critical` (750k), once at crossing, then FYI per 50k | Pause: don't act on that request, ask the user (compact now / finish this piece / new check-in point) and follow their answer for the rest of the thread. All tiers are silent right after a `compact_boundary` (the last usage record is stale) |
 
 Each rule's mode is `enforce`, `warn`, or `off`. All six are enforced since
-2026-09-13 (the owner's call). `exempt_paths` (default: none) skips `readsize`
-and `pdf` for paths where a scheduled job legitimately reads large PDFs whole.
+the working harness adopted them (the owner's call); this public copy starts four of them
+in `warn`. `exempt_paths` (default: none) skips all three Read guards (`readsize`, `pdf`
+and `reread`) for paths where a scheduled job legitimately reads large PDFs whole.
 
 **How a subagent is identified.** Inside a subagent the hook still receives the
 *parent's* `transcript_path` and `session_id`. Current Claude Code adds
