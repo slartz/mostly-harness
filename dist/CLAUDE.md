@@ -42,9 +42,9 @@ Do NOT proceed until the user explicitly confirms. If they confirm the wrong fol
 All open-source dependency updates, in every project and every ecosystem, use versions **published at least 7 days ago**. Rationale: package-registry compromises (npm worms etc.) are typically detected and yanked within days; never being an early adopter dodges the bulk of that risk class. The rule covers open-source dependencies, not operating-system vendor updates.
 
 - **JavaScript: pnpm is the standard package manager** (not npm) — its global config enforces the rule mechanically via `minimumReleaseAge: 10080` (minutes = 7 days). Projects pin exact versions and commit `pnpm-lock.yaml`.
-- **brew / pip / other ecosystems without native cooldown support:** the rule is enforced by discipline — check the release date before any upgrade; skip anything younger than 7 days. No blanket `brew upgrade`.
+- **brew / pip / other ecosystems without native cooldown support:** the rule is enforced by discipline — when proposing an upgrade for the user to run, check the release date first and skip anything younger than 7 days. Never propose a blanket `brew upgrade`.
 - **Override requires explicit owner approval, per instance** (e.g., a same-day security patch that's worth the early-adopter risk). Mechanism for pnpm: temporary `minimumReleaseAgeExclude` entry, removed after install. Every override is recorded in the project's JOURNAL.md with a one-line reason.
-- **Bootstrap installs** (installing a tool for the first time) follow the same rule: select the newest version ≥7 days old, manually verified (`npm view <pkg> time`).
+- **Bootstrap installs** (installing a tool for the first time) follow the same rule: select the newest version ≥7 days old, manually verified (`pnpm view <pkg> time`).
 - **If the newest qualifying version is deprecated/broken, step BACKWARD** to the next non-deprecated version that satisfies the cooldown — never forward past the cooldown window without the explicit override ritual.
 
 ## No Installation Policy — NEVER Install Anything
@@ -61,7 +61,7 @@ All open-source dependency updates, in every project and every ecosystem, use ve
 2. If no MCP/CLI exists for it, **STOP**, alert the user, and ask them to install the tool manually.
 3. Do NOT "just try" an install to see if it works. Do NOT use a temp directory install as a workaround. Do NOT install into a venv.
 
-This applies even if a prior session installed something similar, even if you think the install is harmless, and even in `/tmp`. The answer is always: ask the user first.
+This applies even if a prior session installed something similar, even if you think the install is harmless, and even in `/tmp`. Restoring dependencies from a committed lockfile is an install too. The answer is always: ask the user first.
 
 ## Cross-Project Protection
 
@@ -104,8 +104,6 @@ Do NOT log:
 [YYYY-MM-DD] **Change** — [Design/requirements change and rationale]
 ```
 
-**Read JOURNAL.md when starting a new session** to restore context from prior work.
-
 ## Autonomy — What Needs a Go
 
 **CRITICAL.** Gate by consequence, not by how a sentence is phrased. The user wants control over what changes, and does not want to be asked where the only cost is tokens.
@@ -145,7 +143,7 @@ Still discussion, not a go: a question, an observation, thinking out loud, or "X
 
 Apply these universally, even if SECURITY.md is empty or missing:
 - **Any local listener binds to 127.0.0.1 with an explicit host argument** — services, dev servers, test harnesses, previews, MCP servers, tunnels, anything spun up ad hoc by me or by a subagent. Never 0.0.0.0, and never the bare default: `python3 -m http.server` and Node's `listen(port)` both default to all interfaces. Ephemeral port, stop it when done, name the port in the report. Anything beyond loopback needs explicit per-instance approval.
-- **Secrets live in the macOS Keychain and are read inline by the command that needs them.** No secrets in cleartext, in shell history or in an exported variable: never suggest `export SECRET=…` or hand over a command that would do it. A gitignored `.env` only where a project's tooling requires one. Where a project provides a wrapper for a credential, use the wrapper — never read the store directly. Never put a secret in a command argument, a report or a log, and never enumerate the Keychain. If a secret cannot be reached the approved way, stop and ask.
+- **Secrets live in the macOS Keychain and are read at call time by the command that needs them** — on stdin or in a variable scoped to that one command. No secrets in cleartext, in shell history or in an exported variable: never suggest `export SECRET=…` or hand over a command that would do it. A gitignored `.env` only where a project's tooling requires one. Where a project provides a wrapper for a credential, use the wrapper — never read the store directly. Never put a secret in a command argument, a report or a log, and never enumerate the Keychain. If a secret cannot be reached the approved way, stop and ask.
 - No credentials, API keys, or tokens committed to git.
 - SQL: use parameterized queries, never string concatenation.
 - Web: sanitize all user-provided content before rendering.
@@ -259,11 +257,11 @@ When starting a new session on a project:
 - Rationale: capability ceiling matters for insight-limited work (planning, hard design); harness diligence matters for execution — Opus outperforms Fable on long-horizon agentic execution, so routing execution to Opus is correctness, not economy.
 - **Max is not a better xhigh** — it's variance reduction for one critical shot and can actively overthink. Use sparingly.
 - Defaults assume a normal week; the user may declare a tight/loose week to shift everything a notch.
-- **Mechanism reality:** per-spawn effort is not settable — the Agent tool takes `model` only, and subagents inherit the session's effort level. In practice the user sets one dial session-wide (high default; xhigh or max for critical work) and it cascades to all spawns. The per-model ladder applies where a mechanism exists (Workflow stages) and otherwise documents intent.
+- **Effort per spawn:** the Agent tool takes `effort` as well as `model`. Leave it unset for routine work — the subagent then runs at the session's level (high by default). Set `xhigh` on a spawn for hard planning, debugging or review; `max` only on the user's word. Never set a spawn below high.
 
 ### Mechanics
 
 - **Fleets/workflows (ultracode):** propose, never self-launch.
 - **Bounded reads:** `limit`/`offset` on anything over ~150 KB, `pages` on PDFs, grep/sed through Bash for large files.
-- **Waiting:** a Bash `until … sleep` loop, `Monitor`, `ScheduleWakeup`, or `run_in_background:false` when nothing else can proceed. Reading a task's `.output` file each turn is blocked by the guard hook.
+- **Waiting:** background work notifies on completion, so wait for the notification; to wait on a condition use `Monitor` with an until-loop, or `ScheduleWakeup`. Reading a task's `.output` file is blocked by the guard hook.
 - **Context ceilings in the main thread: 400k soft, 600k hard, 750k critical.** At 400k the guard hook posts an FYI once per 100k: mention the number, keep working. At 600k: finish the current request, then stop and do not start new work unless the user explicitly says to continue. At 750k: pause once — don't act on that request, ask whether to compact now, finish the current piece, or continue to a named check-in point, then follow the answer. The savepoint is `/savepoint`. Compaction that only happens when the harness forces it (near 1M) is the single largest cost pattern observed.

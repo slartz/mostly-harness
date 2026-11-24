@@ -272,7 +272,7 @@ Notice what did **not** move. All three original failure modes are still closed:
 **What.** Applied to every project even if its `SECURITY.md` is empty:
 
 - **Any local listener binds to 127.0.0.1 with an explicit host argument** — services, dev servers, test harnesses, previews, MCP servers, tunnels, anything started ad hoc by the main session *or by a subagent*. Never `0.0.0.0` and never the bare default. Ephemeral port; stop it when done; name the port in the report. Anything beyond loopback needs per-instance approval.
-- **Secrets live in the OS credential store (the macOS Keychain) and are read inline by the command that needs them.** No secrets in cleartext, in shell history or in an exported variable: the agent never suggests `export SECRET=…` and never hands over a command that would do it. A git-ignored `.env` only where a project's tooling requires one. Where a project provides a wrapper for a credential, use the wrapper. Never put a secret in a command argument, a report or a log; never enumerate the credential store. If a secret cannot be reached the approved way, stop and ask.
+- **Secrets live in the OS credential store (the macOS Keychain) and are read at call time by the command that needs them** — on stdin or in a variable scoped to that one command, never as a command-line argument. No secrets in cleartext, in shell history or in an exported variable: the agent never suggests `export SECRET=…` and never hands over a command that would do it. A git-ignored `.env` only where a project's tooling requires one. Where a project provides a wrapper for a credential, use the wrapper. Never put a secret in a command argument, a report or a log; never enumerate the credential store. If a secret cannot be reached the approved way, stop and ask.
 - No credentials committed to git.
 - SQL is parameterised.
 - User-provided web content is sanitised before rendering.
@@ -395,7 +395,7 @@ Everything above is `rules/shared.md` — the text both tools receive. Two short
 
 - **Roles → models.** Planner = the most capable model, executor = the mid tier, summarizer = the small tier; default effort high, one notch up for hard work, maximum sparingly. Never below high.
 - **The gated upward spawn.** When a session is running on the executor-tier model as master, it may spawn the planner-tier model without asking only for a judgment deliverable, capped at two per session. The stated rationale is correctness, not economy: capability ceiling matters for insight-limited work; diligence matters for long-horizon execution.
-- **Mechanism reality.** Effort cannot be set per spawn in this tool, so in practice one session-wide dial cascades to subagents. The rules say so rather than pretending otherwise.
+- **Effort per spawn.** A spawn takes an effort level as well as a model. Routine spawns leave it unset and inherit the session's level; hard planning, debugging or review gets one notch more. An earlier version of the tool had no such parameter, and the rules said so plainly rather than pretending; when the parameter arrived the rule went stale, and an external review caught it. Rules that describe a tool's mechanics need re-checking after upgrades (Part 11.2).
 - **Mechanics.** The tool's names for bounded reads and for waiting, and the context ceilings as numbers: **400k tokens soft (FYI), 600k hard (finish, then stop), 750k critical (pause and ask once, then follow the answer)** — backed by a hook (Part 6.3).
 
 **`rules/local.md` — what only this machine needs.** In the original it is one section: a pointer to a wrapper script for one sensitive integration's credential ("use only this wrapper; that project's `SECURITY.md` applies; never read the token directly"). Machine paths and personal integrations do not belong in a file another tool, another machine or another person will receive.
@@ -888,7 +888,7 @@ Personal skills live in `~/.claude/skills/<name>/SKILL.md`; project skills in `.
 
 ## 7.7 Subagents
 
-Custom agents are defined in `.claude/agents/*.md` (project) or `~/.claude/agents/*.md` (user) with front-matter: `name`, `description`, `tools`, `disallowedTools`, `model`, `permissionMode`, `maxTurns`. Settings-level hooks apply inside them. Restrict which may be used with `Agent(name)` deny rules.
+Custom agents are defined in `.claude/agents/*.md` (project) or `~/.claude/agents/*.md` (user) with front-matter: `name`, `description`, `tools`, `disallowedTools`, `model`, `permissionMode`, `maxTurns`. A spawn can also carry its own model and reasoning effort. Settings-level hooks apply inside them. Restrict which may be used with `Agent(name)` deny rules.
 
 ## 7.8 The sandbox
 
