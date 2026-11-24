@@ -2,6 +2,10 @@
 
 Read this before the original skill. These instructions replace original steps 6, 7 and 8 and amend the other steps as below. They are host adaptations, not permission to change Claude.
 
+## Savepoint modes
+
+For “without compacting,” use the Codex soft ceiling of 300,000 input tokens, capped at 70% of the model’s context window when its size is reliably reported. At or above that ceiling, report the latest reliable input count, recommend the default or “and compact” mode, and honor the user’s choice. If the count is unavailable or predates compaction, follow the requested mode without estimating usage.
+
 ## Scope and continuity (steps 1–5)
 
 Use the actual UTC clock. Work at the explicitly targeted project root. Keep the original JOURNAL prerequisite; when it is absent, explain the missing prerequisite and ask for a summary-only destination or initialization choice. Do not invent canonical documents. An explicit summary-only request can proceed within its scope.
