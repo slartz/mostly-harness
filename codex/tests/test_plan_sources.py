@@ -49,7 +49,7 @@ class PlanSourceTests(unittest.TestCase):
             harness,
             CACHE=self.artifacts,
             LOCK_ROOT=self.directory / "locks",
-            CLAUDE_ROOT=self.claude_root,
+            SHARED_ROOT=self.claude_root,
             SHARED_RULES=self.shared,
             ORIGINAL_SAVEPOINT=self.savepoint,
         )

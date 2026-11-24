@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 from typing import Any, Callable
@@ -16,16 +17,72 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_CONFIG = HERE / "guard.json"
-DEFAULT_STATE = HERE.parent / "cache" / "waste-guards"
+DEFAULT_STATE = HERE.parent / "cache" / "waste-guards" / "runtime-v2"
+
+STATE_NAME = re.compile(r"(?:attribution-turn|context|reread|usage)-[a-f0-9]{24}\.json")
+STATE_LOCKS = 64
+STATE_RETENTION_SEC = 30 * 86400
+STATE_PRUNE_INTERVAL_SEC = 6 * 3600
+LOG_MAX_BYTES = 1024 * 1024
+
+
+def _state_lock(target: Path) -> Path:
+    stripe = hashlib.sha256(os.fsencode(target.name)).digest()[0] % STATE_LOCKS
+    return target.parent / f".state-{stripe:02x}.lock"
+
+
+def prune_state(config: dict[str, Any]) -> None:
+    """Retire inactive metadata, leaving lock files stable across invocations."""
+    try:
+        root = state_root(config)
+        if not root.is_dir():
+            return
+        now = time.time()
+        retention = max(
+            STATE_RETENTION_SEC,
+            float(config.get("reread_window_min", 60)) * 60 + float(config.get("reread_grace_sec", 120)),
+        )
+        with (root / ".prune.lock").open("a+b") as maintenance:
+            try:
+                fcntl.flock(maintenance.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            previous = os.fstat(maintenance.fileno())
+            if previous.st_size and now - previous.st_mtime < STATE_PRUNE_INTERVAL_SEC:
+                return
+            cutoff = now - retention
+            with os.scandir(root) as entries:
+                for entry in entries:
+                    if not STATE_NAME.fullmatch(entry.name):
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False) or entry.stat(
+                            follow_symlinks=False
+                        ).st_mtime >= cutoff:
+                            continue
+                        path = Path(entry.path)
+                        with _state_lock(path).open("a+b") as lock:
+                            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            if path.lstat().st_mtime < cutoff:
+                                path.unlink()
+                    except OSError:
+                        continue
+            maintenance.seek(0)
+            maintenance.truncate()
+            maintenance.write(b"1")
+            maintenance.flush()
+    except (OSError, ValueError, TypeError, OverflowError, RuntimeError):
+        pass
+
 
 DEFAULTS: dict[str, Any] = {
     "mode": {
-        "taskoutput": "enforce",
-        "agentmodel": "enforce",
-        "readsize": "enforce",
-        "pdf": "enforce",
-        "budget": "enforce",
-        "reread": "enforce",
+        "taskoutput": "warn",
+        "agentmodel": "warn",
+        "readsize": "warn",
+        "pdf": "warn",
+        "budget": "off",
+        "reread": "off",
     },
     "read_max_bytes": 150_000,
     "budget_calls": 150,
@@ -51,7 +108,7 @@ DEFAULTS: dict[str, Any] = {
     "attribution_tail_bytes": 262_144,
     "attribution_head_bytes": 65_536,
     "attribution_max_files": 96,
-    "attribution_retry_count": 6,
+    "attribution_retry_count": 2,
     "attribution_retry_delay_sec": 0.05,
     "usage_record_max_bytes": 262_144,
     "debug": False,
@@ -68,8 +125,10 @@ def load_config(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
         if not isinstance(supplied, dict):
             return config
         for key, value in supplied.items():
-            if key == "mode" and isinstance(value, dict):
-                config["mode"].update(value)
+            if key == "mode":
+                if isinstance(value, dict):
+                    config["mode"].update({rule: mode for rule, mode in value.items()
+                                           if rule in config["mode"] and mode in ("off", "warn", "enforce")})
             else:
                 config[key] = value
     except (OSError, ValueError, TypeError):
@@ -101,7 +160,7 @@ def _load_object(path: Path) -> dict[str, Any]:
 def read_json(path: str | os.PathLike[str]) -> dict[str, Any]:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = target.with_name(target.name + ".lock")
+    lock_path = _state_lock(target)
     with lock_path.open("a+", encoding="utf-8") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
         try:
@@ -117,7 +176,7 @@ def update_json(
     """Atomically persist state; updater may mutate it or return (new_state, result)."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = target.with_name(target.name + ".lock")
+    lock_path = _state_lock(target)
     with lock_path.open("a+", encoding="utf-8") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         temp_name = None
@@ -160,8 +219,10 @@ def append_log(config: dict[str, Any], fields: str) -> None:
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with lock_path.open("a+", encoding="utf-8") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            if target.is_file() and target.stat().st_size >= LOG_MAX_BYTES:
+                os.replace(target, root / "guard.log.1")
             with target.open("a", encoding="utf-8") as handle:
                 handle.write(f"{stamp} {fields[:500]}\n")
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
-    except OSError:
+    except (OSError, TypeError, ValueError, RuntimeError):
         pass

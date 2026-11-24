@@ -157,6 +157,26 @@ class HarnessTests(unittest.TestCase):
         harness.rollback_receipt(str(receipt))
         self.assertEqual(config.read_bytes(), b"")
 
+    def test_rollback_restores_prior_managed_file_and_relative_skill_link(self):
+        agents = self.home / ".codex" / "AGENTS.md"
+        agents.parent.mkdir()
+        original_agents = harness._managed_output(b"prior instructions\n", "html")
+        agents.write_bytes(original_agents)
+        agents.chmod(0o640)
+        skill = self.home / ".agents" / "skills" / "savepoint"
+        skill.parent.mkdir(parents=True)
+        original_link = os.path.relpath(harness.SKILL_SOURCE, skill.parent)
+        skill.symlink_to(original_link, target_is_directory=True)
+        unused_plan, path = self.make_plan()
+        receipt = harness.apply_plan(str(path))
+
+        self.assertNotEqual(agents.read_bytes(), original_agents)
+        self.assertEqual(os.readlink(skill), str(harness.SKILL_SOURCE))
+        harness.rollback_receipt(str(receipt))
+        self.assertEqual(agents.read_bytes(), original_agents)
+        self.assertEqual(stat_mode(agents), 0o640)
+        self.assertEqual(os.readlink(skill), original_link)
+
     def test_plan_refuses_unmanaged_generated_file(self):
         target = self.home / ".codex" / "AGENTS.md"
         target.parent.mkdir(parents=True)
@@ -204,18 +224,75 @@ class HarnessTests(unittest.TestCase):
         self.assertFalse((self.home / ".codex" / "AGENTS.md").exists())
         self.assertFalse(Path(str(path) + ".receipt.json").exists())
 
-    def test_rollback_refuses_intervening_change_without_partial_rollback(self):
-        config = self.write_config(b'approval_policy = "on-request"\n')
+    def test_rollback_restores_clean_targets_and_retries_after_config_drift(self):
+        original = b'approval_policy = "on-request"\n'
+        config = self.write_config(original)
         unused_plan, path = self.make_plan()
         receipt = harness.apply_plan(str(path))
-        config.write_bytes(config.read_bytes() + b'# intervening edit\n')
+        activated = config.read_bytes()
+        drifted = activated + b'# intervening edit\n'
+        config.write_bytes(drifted)
         agents = self.home / ".codex" / "AGENTS.md"
-        active_agents = agents.read_bytes()
+        roles = self.home / ".codex" / "agents"
+        unrelated = roles / "unrelated.toml"
+        unrelated.write_bytes(b'description = "unrelated"\n')
+        args = ["rollback", "--receipt", str(receipt)]
+
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(harness.main(args), 2)
+        self.assertIn("Rolled back 5 target(s).", out.getvalue())
+        self.assertIn("retry the same receipt", err.getvalue())
+        self.assertIn(str(config) + ": refusing to overwrite intervening target change", err.getvalue())
+        self.assertEqual(config.read_bytes(), drifted)
+        self.assertFalse(agents.exists())
+        self.assertEqual(list(roles.iterdir()), [unrelated])
+        self.assertEqual(unrelated.read_bytes(), b'description = "unrelated"\n')
+        self.assertFalse((self.home / ".agents").exists())
+
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(harness.main(args), 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn(str(config), err.getvalue())
+        self.assertEqual(config.read_bytes(), drifted)
+
+        config.write_bytes(activated)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(harness.main(args), 0)
+        self.assertIn("Rolled back 1 target(s).", out.getvalue())
+        self.assertEqual(config.read_bytes(), original)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(harness.main(args), 0)
+        self.assertIn("Already rolled back.", out.getvalue())
+
+    def test_rollback_skips_targets_below_a_symlinked_ancestor(self):
+        unused_plan, path = self.make_plan()
+        receipt = harness.apply_plan(str(path))
+        codex = self.home / ".codex"
+        moved = self.home / "elsewhere"
+        codex.rename(moved)
+        codex.symlink_to(moved, target_is_directory=True)
+        agents = moved / "AGENTS.md"
+        activated_agents = agents.read_bytes()
+
+        with self.assertRaisesRegex(harness.HarnessError, "symlinked target path component"):
+            harness.rollback_receipt(str(receipt))
+        self.assertTrue(codex.is_symlink())
+        self.assertEqual(agents.read_bytes(), activated_agents)
+        self.assertFalse((self.home / ".agents").exists())
+
+    def test_rollback_leaves_a_mode_only_change_in_place(self):
+        config = self.write_config(b"")
+        config.chmod(0o600)
+        unused_plan, path = self.make_plan()
+        receipt = harness.apply_plan(str(path))
+        activated = config.read_bytes()
+        config.chmod(0o640)
+
         with self.assertRaisesRegex(harness.HarnessError, "intervening target change"):
             harness.rollback_receipt(str(receipt))
-        self.assertTrue(config.read_bytes().endswith(b"# intervening edit\n"))
-        self.assertEqual(agents.read_bytes(), active_agents)
-        self.assertTrue((self.home / ".agents" / "skills" / "savepoint").is_symlink())
+        self.assertEqual(config.read_bytes(), activated)
+        self.assertEqual(stat_mode(config), 0o640)
+        self.assertFalse((self.home / ".codex" / "AGENTS.md").exists())
 
     def test_receipt_excludes_managed_inline_comment_and_restricts_created_dirs(self):
         secret = "INLINE_SECRET_MUST_NOT_BE_RETAINED"
@@ -287,27 +364,39 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(config.read_bytes(), original)
         self.assertFalse(Path(str(path) + ".receipt.json").exists())
 
-    def test_rollback_recovery_preserves_intervening_target_edit(self):
-        self.write_config(b'approval_policy = "on-request"\n')
+    def test_rollback_checks_for_edits_after_staging_replacement(self):
+        config = self.write_config(b'approval_policy = "on-request"\n')
         unused_plan, path = self.make_plan()
         receipt = harness.apply_plan(str(path))
-        agents = self.home / ".codex" / "AGENTS.md"
-        original_restore = harness._restore_snapshot
-        calls = {"count": 0}
+        edited = config.read_bytes() + b'# intervening rollback edit\n'
+        original_fsync = os.fsync
 
-        def intervene_during_config_restore(target, identity, data=None, mode=None):
-            calls["count"] += 1
-            if calls["count"] == 1:
-                agents.write_bytes(b"intervening rollback edit\n")
-                raise OSError("injected rollback failure")
-            return original_restore(target, identity, data, mode)
+        def edit_while_replacement_is_staged(descriptor):
+            original_fsync(descriptor)
+            config.write_bytes(edited)
 
-        with mock.patch.object(
-            harness, "_restore_snapshot", side_effect=intervene_during_config_restore
-        ):
-            with self.assertRaisesRegex(harness.HarnessError, "target changed"):
+        with mock.patch.object(harness.os, "fsync", side_effect=edit_while_replacement_is_staged):
+            with self.assertRaisesRegex(harness.HarnessError, "intervening target change"):
                 harness.rollback_receipt(str(receipt))
-        self.assertEqual(agents.read_bytes(), b"intervening rollback edit\n")
+        self.assertEqual(config.read_bytes(), edited)
+        self.assertEqual(list((self.home / ".codex").iterdir()), [config])
+        self.assertFalse((self.home / ".agents").exists())
+
+    def test_rollback_write_error_leaves_clean_restorations_in_place(self):
+        config = self.write_config(b'approval_policy = "on-request"\n')
+        unused_plan, path = self.make_plan()
+        receipt = harness.apply_plan(str(path))
+        active = config.read_bytes()
+        agents = self.home / ".codex" / "AGENTS.md"
+
+        with mock.patch.object(harness, "_atomic_write", side_effect=OSError("injected rollback error")):
+            with self.assertRaisesRegex(harness.HarnessError, "injected rollback error"):
+                harness.rollback_receipt(str(receipt))
+        self.assertFalse(agents.exists())
+        self.assertFalse((self.home / ".agents").exists())
+        self.assertEqual(config.read_bytes(), active)
+        harness.rollback_receipt(str(receipt))
+        self.assertEqual(config.read_bytes(), b'approval_policy = "on-request"\n')
 
     def test_new_plan_over_active_state_can_record_noop_receipt(self):
         self.write_config(b"")

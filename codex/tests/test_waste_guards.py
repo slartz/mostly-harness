@@ -238,7 +238,7 @@ class WasteGuardTests(unittest.TestCase):
                 self.assertEqual(config["exempt_paths"], [])
                 self.assertFalse(config["attribution_verified"])
                 self.assertFalse(config["attribution_probe"])
-                self.assertEqual(runtime.state_root(config), ROOT / "cache" / "waste-guards")
+                self.assertEqual(runtime.state_root(config), ROOT / "cache" / "waste-guards" / "runtime-v2")
 
     def test_exact_child_match_isolated_from_high_usage_sibling(self):
         self.write_config(attribution_verified=True)
@@ -390,7 +390,7 @@ class WasteGuardTests(unittest.TestCase):
         )
         self.assertEqual(malformed.returncode, 0)
         self.assertEqual(unknown.returncode, 0)
-        self.assertNotIn("private-synthetic", (self.state / "guard.log").read_text(encoding="utf-8"))
+        self.assertFalse((self.state / "guard.log").exists())
 
     def test_update_json_tuple_contract_and_hashed_state_identity(self):
         conf = dict(self.config)

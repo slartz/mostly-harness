@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from runtime import append_log, load_config, state_path, update_json
+from runtime import append_log, load_config, prune_state, state_path, update_json
 
 
 BAND_TOKENS = 100_000
@@ -194,7 +194,14 @@ def _initial_offset(size):
     return max(0, size - INITIAL_TAIL_BYTES)
 
 
-def _scan(state, transcript, stat_result, soft):
+def _effective_limits(state, soft, hard):
+    window = state.get("model_context_window")
+    if isinstance(window, int) and not isinstance(window, bool) and window > 0:
+        return min(soft, max(1, window * 70 // 100)), min(hard, max(1, window * 90 // 100))
+    return soft, hard
+
+
+def _scan(state, transcript, stat_result, soft, hard):
     same_file = (state.get("device") == stat_result.st_dev and
                  state.get("inode") == stat_result.st_ino)
     old_offset = state.get("offset")
@@ -227,8 +234,6 @@ def _scan(state, transcript, stat_result, soft):
         if usage is None:
             continue
         tokens, fingerprint, window = usage
-        if window is not None:
-            state["model_context_window"] = window
         if state.get("awaiting_fresh_usage"):
             if not state.get("usage_fingerprint"):
                 # The bounded initial tail saw a compaction but not the usage
@@ -241,7 +246,11 @@ def _scan(state, transcript, stat_result, soft):
             state["awaiting_fresh_usage"] = False
         state["context"] = tokens
         state["usage_fingerprint"] = fingerprint
-        if tokens < soft:
+        if window is not None:
+            state["model_context_window"] = window
+        effective_soft, _ = _effective_limits(state, soft, hard)
+        if tokens < effective_soft or effective_soft != state.get("soft_ceiling"):
+            state["soft_ceiling"] = effective_soft
             state["band"] = 0
 
     state.update(version=1, device=stat_result.st_dev,
@@ -261,15 +270,15 @@ def _decision(state, soft, hard):
         previous = state.get("band")
         if not isinstance(previous, int) or isinstance(previous, bool):
             previous = 0
-        state["band"] = max(previous, context // BAND_TOKENS)
+        state["band"] = max(previous, (context - soft) // BAND_TOKENS + 1)
         return (f"[context-guard] This thread's context is ~{thousands}k tokens, "
-                f"above the {hard // 1000}k hard ceiling. Every call re-reads all "
+                f"above the {hard / 1000:g}k hard ceiling. Every call re-reads all "
                 "of it. Tell the user the number first. Finish the current request, "
                 "then STOP: do not start further work in this thread; recommend "
                 "$savepoint followed by /compact in the Codex CLI (or a fresh task). "
                 "Continue past "
                 "that only if the user explicitly says to keep working at this size.")
-    band = context // BAND_TOKENS
+    band = (context - soft) // BAND_TOKENS + 1
     previous = state.get("band")
     if not isinstance(previous, int) or isinstance(previous, bool):
         previous = 0
@@ -277,7 +286,7 @@ def _decision(state, soft, hard):
         return ""
     state["band"] = band
     return (f"[context-guard] This thread's context is ~{thousands}k tokens, "
-            f"above the {soft // 1000}k soft ceiling. Tell the user the number and "
+            f"above the {soft / 1000:g}k soft ceiling. Tell the user the number and "
             "recommend $savepoint followed by /compact in the Codex CLI at the "
             "next natural break (or a fresh task). "
             "Then continue with their request as normal.")
@@ -312,10 +321,12 @@ def main():
         guard_state = state_path(config, "context", str(transcript))
 
         def update(current):
-            scanned = _scan(current, transcript, stat_result, soft)
-            message = _decision(scanned, soft, hard)
+            scanned = _scan(current, transcript, stat_result, soft, hard)
+            effective_soft, effective_hard = _effective_limits(scanned, soft, hard)
+            message = _decision(scanned, effective_soft, effective_hard)
             metadata = {
                 "message": message,
+                "level": "hard" if message and scanned["context"] >= effective_hard else "soft",
                 "context": scanned.get("context"),
                 "band": scanned.get("band"),
                 "model_context_window": scanned.get("model_context_window"),
@@ -323,13 +334,13 @@ def main():
             return scanned, metadata
 
         result = update_json(guard_state, update)
+        prune_state(config)
         message = result.get("message") if isinstance(result, dict) else ""
         if message:
-            level = "hard" if result.get("context", 0) >= hard else "soft"
             append_log(
                 config,
                 "NUDGE context-{} ctx={} band={} model_context_window={}".format(
-                    level, result.get("context"), result.get("band"),
+                    result["level"], result.get("context"), result.get("band"),
                     result.get("model_context_window"),
                 ),
             )

@@ -166,7 +166,7 @@ def _session_metadata(path: Path, head_bytes: int) -> dict[str, Any] | None:
                     value = json.loads(raw)
                 except (ValueError, TypeError):
                     continue
-                if value.get("type") == "session_meta" and isinstance(value.get("payload"), dict):
+                if isinstance(value, dict) and value.get("type") == "session_meta" and isinstance(value.get("payload"), dict):
                     return value["payload"]
     except OSError:
         pass
@@ -194,97 +194,6 @@ def _child_parent(meta: dict[str, Any]) -> str | None:
         return None
     parent = spawn.get("parent_thread_id") or spawn.get("parent") or meta.get("parent_thread_id")
     return parent if isinstance(parent, str) and parent else None
-
-
-def _candidate_files(config: dict[str, Any], transcript_path: str) -> list[Path]:
-    root = Path(os.path.expanduser(str(config.get("sessions_dir") or "~/.codex/sessions"))).resolve()
-    max_files = max(1, int(config.get("attribution_max_files", 96)))
-    found: dict[str, tuple[float, Path]] = {}
-    if root.is_dir():
-        try:
-            for directory, _, names in os.walk(root):
-                for name in names:
-                    if not name.endswith(".jsonl"):
-                        continue
-                    path = Path(directory) / name
-                    try:
-                        found[str(path)] = (path.stat().st_mtime, path)
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-    if transcript_path:
-        path = Path(os.path.expanduser(transcript_path)).resolve(strict=False)
-        if _under(path, str(root)) and path.suffix == ".jsonl":
-            try:
-                found[str(path)] = (path.stat().st_mtime, path)
-            except OSError:
-                pass
-    return [item[1] for item in sorted(found.values(), reverse=True)[:max_files]]
-
-
-def _tail_has_call(path: Path, call_id: str, tail_bytes: int) -> bool:
-    try:
-        size = path.stat().st_size
-        start = max(0, size - max(1, tail_bytes))
-        with path.open("rb") as handle:
-            handle.seek(start)
-            chunk = handle.read(max(1, tail_bytes))
-    except OSError:
-        return False
-    lines = chunk.splitlines()
-    if start and lines:
-        lines = lines[1:]
-    for raw in lines:
-        try:
-            value = json.loads(raw)
-        except (ValueError, TypeError):
-            continue
-        if value.get("type") != "response_item":
-            continue
-        payload = value.get("payload")
-        if (
-            isinstance(payload, dict)
-            and payload.get("type") in {"function_call", "custom_tool_call"}
-            and payload.get("call_id") == call_id
-        ):
-            return True
-    return False
-
-
-def attribute_call(data: dict[str, Any], config: dict[str, Any]) -> dict[str, Any] | None:
-    """Resolve an exact call to main/child rollout, or return None on uncertainty."""
-    if not (config.get("attribution_verified") or config.get("attribution_probe")):
-        return None
-    session_id = data.get("session_id")
-    call_id = data.get("tool_use_id")
-    if not isinstance(session_id, str) or not session_id or not isinstance(call_id, str) or not call_id:
-        return None
-    attempts = max(1, int(config.get("attribution_retry_count", 6)))
-    delay = max(0.0, float(config.get("attribution_retry_delay_sec", 0.05)))
-    head_bytes = int(config.get("attribution_head_bytes", 65_536))
-    tail_bytes = int(config.get("attribution_tail_bytes", 262_144))
-    for attempt in range(attempts):
-        eligible = []
-        for path in _candidate_files(config, str(data.get("transcript_path") or "")):
-            meta = _session_metadata(path, head_bytes)
-            if not meta:
-                continue
-            identity = _meta_identity(meta)
-            if identity == session_id:
-                eligible.append(("main", identity, path))
-            elif identity and _child_parent(meta) == session_id:
-                eligible.append(("subagent", identity, path))
-        matches = [item for item in eligible if _tail_has_call(item[2], call_id, tail_bytes)]
-        unique = {(kind, identity, str(path)) for kind, identity, path in matches}
-        if len(unique) == 1:
-            kind, identity, path_string = unique.pop()
-            return {"kind": kind, "identity": identity, "path": Path(path_string)}
-        if len(unique) > 1:
-            return None
-        if attempt + 1 < attempts and delay:
-            time.sleep(delay)
-    return None
 
 
 def _is_compaction(value: dict[str, Any]) -> bool:
@@ -533,12 +442,26 @@ def _reread(
     return False
 
 
-def handle(data: dict[str, Any], config: dict[str, Any] | None = None) -> int:
-    config = config or runtime.load_config()
+def handle(data: dict[str, Any], config: dict[str, Any] | None = None, *, resolver=None) -> int:
+    """Treat a guard runtime failure as a skipped check."""
+    try:
+        config = config or runtime.load_config()
+        return _handle(data, config, resolver)
+    except Exception:
+        if isinstance(config, dict) and config.get("debug"):
+            runtime.append_log(config, "SKIP reason=guard-error")
+        return 0
+    finally:
+        if isinstance(config, dict):
+            runtime.prune_state(config)
+
+
+def _handle(data: dict[str, Any], config: dict[str, Any], resolver) -> int:
     tool = data.get("tool_name")
     tool_input = data.get("tool_input")
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
-        runtime.append_log(config, "SKIP reason=unknown-schema")
+        if config.get("debug"):
+            runtime.append_log(config, "SKIP reason=unknown-schema")
         return 0
     fallback_identity = str(data.get("session_id") or "unknown")
     cwd = str(data.get("cwd") or os.getcwd())
@@ -553,7 +476,7 @@ def handle(data: dict[str, Any], config: dict[str, Any] | None = None) -> int:
             "Do not poll a background task's .output transcript. Wait for its notification or use the supported task monitor.",
         ):
             return 2
-    if tool == "Bash" and _bash_mentions_task_output(str(tool_input.get("command") or "")):
+    elif tool == "Bash" and _bash_mentions_task_output(str(tool_input.get("command") or "")):
         if _decision(
             config,
             "taskoutput",
@@ -604,32 +527,32 @@ def handle(data: dict[str, Any], config: dict[str, Any] | None = None) -> int:
             ):
                 return 2
 
-    attribution = None
-    attribution_relevant = (
-        config.get("mode", {}).get("budget") != "off" or config.get("mode", {}).get("reread") != "off"
+    modes = config.get("mode", {})
+    budget_relevant = modes.get("budget") in {"warn", "enforce"} and tool not in set(
+        config.get("budget_allowed_after", [])
     )
-    if attribution_relevant and (config.get("attribution_verified") or config.get("attribution_probe")):
-        attribution = attribute_call(data, config)
-        if config.get("attribution_probe"):
-            if attribution:
-                runtime.append_log(
-                    config,
-                    f"PROBE attribution={attribution['kind']} agent={_agent_label(attribution['identity'])} "
-                    f"call={_agent_label(str(data.get('tool_use_id') or 'unknown'))} "
-                    f"parent={_agent_label(fallback_identity)}",
-                )
-            else:
-                runtime.append_log(config, "SKIP reason=unknown-attribution probe=true "
-                                   f"call={_agent_label(str(data.get('tool_use_id') or 'unknown'))}")
-    elif attribution_relevant:
-        runtime.append_log(config, "SKIP reason=attribution-gate")
-
+    reread_relevant = modes.get("reread") in {"warn", "enforce"} and request and request["reread_unbounded"]
+    attribution = None
+    if config.get("attribution_probe") or (
+        config.get("attribution_verified") and (budget_relevant or reread_relevant)
+    ):
+        if resolver is None:
+            from attribution import attribute_call
+            resolver = attribute_call
+        attribution = resolver(data, config)
+        if attribution and config.get("attribution_probe"):
+            runtime.append_log(
+                config,
+                f"PROBE attribution={attribution['kind']} agent={_agent_label(attribution['identity'])} "
+                f"call={_agent_label(str(data.get('tool_use_id') or 'unknown'))} "
+                f"parent={_agent_label(fallback_identity)}",
+            )
+        if not attribution and config.get("debug"):
+            runtime.append_log(config, "SKIP reason=unknown-attribution")
     if not config.get("attribution_verified"):
         attribution = None
-    elif attribution_relevant and attribution is None:
-        runtime.append_log(config, "SKIP reason=unknown-attribution")
 
-    if attribution and attribution["kind"] == "subagent" and tool not in set(config.get("budget_allowed_after", [])):
+    if budget_relevant and attribution and attribution["kind"] == "subagent":
         calls = count_api_responses(config, attribution["identity"], attribution["path"])
         if calls is not None and calls >= int(config.get("budget_calls", 150)):
             if _decision(
@@ -642,20 +565,20 @@ def handle(data: dict[str, Any], config: dict[str, Any] | None = None) -> int:
             ):
                 return 2
 
-    if request and request["reread_unbounded"] and attribution:
+    if reread_relevant and attribution:
         if _reread(config, attribution["identity"], tool, tool_input, request):
             return 2
     return 0
 
 
-def main() -> int:
+def main(*, resolver=None) -> int:
     try:
         data = json.load(sys.stdin)
     except (ValueError, TypeError):
         return 0
     if not isinstance(data, dict):
         return 0
-    return handle(data)
+    return handle(data, resolver=resolver)
 
 
 if __name__ == "__main__":

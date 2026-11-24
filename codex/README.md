@@ -27,7 +27,7 @@ python3 codex/harness.py apply --plan cache/review.json
 python3 codex/harness.py rollback --receipt cache/review.json.receipt.json
 ```
 
-Apply rechecks source and target hashes. Rollback checks for intervening edits before restoring managed targets. Keep the plan and receipt private. For a full preview, omit `--instructions-only`, `--rendered-out`, and `--diff-out`, and choose a fresh plan filename. Review the model and effort, agent enablement, three-worker limit, three role files, and savepoint link before applying. `codex/harness.py status --home "$trial_home"` checks the full installation.
+Apply rechecks source and target hashes. Rollback restores each target that still matches its installed state and skips targets already restored. If a target has changed, it reports the path and exits unsuccessfully after restoring the other eligible targets. Review the changed file before retrying with the same receipt. Keep the plan and receipt private. For a full preview, omit `--instructions-only`, `--rendered-out`, and `--diff-out`, and choose a fresh plan filename. Review the model and effort, agent enablement, three-worker limit, three role files, and savepoint link before applying. `codex/harness.py status --home "$trial_home"` checks the full installation.
 
 ## Files and host requirements
 

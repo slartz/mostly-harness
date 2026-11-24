@@ -18,7 +18,7 @@ def main():
     except (OSError, harness.HarnessError) as error:
         print(str(error), file=sys.stderr)
         return 1
-    print("Shared preview inputs match the plan (recorded revision {})".format(commit))
+    print("Shared source hashes match the plan (provenance commit recorded at plan creation: {})".format(commit))
     return 0
 
 

@@ -22,7 +22,7 @@ HARD_521 = ("[context-guard] This thread's context is ~521k tokens, above the "
             "user explicitly says to keep working at this size.\n")
 
 
-def usage_event(tokens, cached=0, total_input=None):
+def usage_event(tokens, cached=0, total_input=None, window=700_000):
     last = {
         "input_tokens": tokens,
         "cached_input_tokens": cached,
@@ -37,7 +37,7 @@ def usage_event(tokens, cached=0, total_input=None):
                 "last_token_usage": last,
                 "total_token_usage": dict(
                     last, input_tokens=total_input if total_input is not None else tokens),
-                "model_context_window": 258_400,
+                "model_context_window": window,
             },
         },
     }
@@ -255,10 +255,10 @@ class ContextGuardTests(unittest.TestCase):
         self.assertNotIn(marker, state_text)
         self.assertNotIn(str(self.rollout), state_text)
         self.assertNotIn("sensitive-session", state_text)
-        self.assertIn('"model_context_window":258400', state_text)
+        self.assertIn('"model_context_window":700000', state_text)
 
         log_text = (self.state / "guard.log").read_text()
-        self.assertIn("model_context_window=258400", log_text)
+        self.assertIn("model_context_window=700000", log_text)
         self.assertNotIn(marker, log_text)
         self.assertNotIn(str(self.rollout), log_text)
         self.assertNotIn("sensitive-session", log_text)

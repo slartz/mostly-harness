@@ -76,7 +76,7 @@ Claude flags in chat before adding bugs here.
 
 ## Universal Defaults
 - Services MUST bind to 127.0.0.1.
-- use environment variables or .env files
+- No secrets in cleartext — use environment variables or .env files (.gitignored)
 
 ## Project-Specific Security
 [Additional security rules for this specific project]
@@ -132,13 +132,12 @@ Auto-maintained by Claude. Committed to git. Newest entries first.
         self.assertIn("[How to build, test, run — exact commands]", agents)
         self.assertIn("Helps maintainers review local reports.", plan.files["REQUIREMENTS.md"])
         security = plan.files["SECURITY.md"]
-        self.assertIn(
-            "Universal Defaults section of `templates/security.md` in the harness repository.", security
-        )
-        self.assertIn("active Codex secret-handling overlay takes precedence", security)
-        self.assertNotIn(str(source), security)
+        self.assertIn("## Universal Defaults", security)
+        self.assertIn("Services MUST bind to 127.0.0.1.", security)
+        self.assertIn("read secrets inline from the OS credential store", security)
         self.assertNotIn("use environment variables or .env files", security)
-        self.assertNotIn("Services MUST bind", security)
+        self.assertNotIn(str(source), security)
+        self.assertIn("Agents flag in chat", plan.files["BACKLOG.md"])
         self.assertIn("[Additional security rules for this specific project]", security)
         self.assertIn("Auto-maintained by Claude. Committed to git.", plan.files["JOURNAL.md"])
         self.assertEqual("@AGENTS.md\n", plan.files["CLAUDE.md"])

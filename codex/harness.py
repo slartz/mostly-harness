@@ -6,6 +6,7 @@ import base64
 import contextlib
 import copy
 import difflib
+import errno
 import fcntl
 import hashlib
 import json
@@ -27,11 +28,11 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT.parent / "cache"
 LOCK_ROOT = CACHE / "harness-operation-locks"
-CLAUDE_ROOT = ROOT.parent
+SHARED_ROOT = ROOT.parent
 CLAUDE_HOME = Path.home() / ".claude"
 CLAUDE_SHARED_PATH = "rules/shared.md"
-SHARED_RULES = CLAUDE_ROOT / CLAUDE_SHARED_PATH
-ORIGINAL_SAVEPOINT = CLAUDE_ROOT / "skills" / "savepoint" / "SKILL.md"
+SHARED_RULES = SHARED_ROOT / CLAUDE_SHARED_PATH
+ORIGINAL_SAVEPOINT = SHARED_ROOT / "skills" / "savepoint" / "SKILL.md"
 RULES = ROOT / "rules.md"
 INSTRUCTION_FALLBACK = ROOT / "hooks" / "instruction-fallback.md"
 MODEL_CONTRACT_SOURCE = ROOT / "model_contract.py"
@@ -111,7 +112,7 @@ def _claude_defaults_commit():
     try:
         result = subprocess.run(
             [
-                "git", "--no-replace-objects", "-C", str(CLAUDE_ROOT),
+                "git", "--no-replace-objects", "-C", str(SHARED_ROOT),
                 "rev-parse", "--verify", "HEAD^{commit}",
             ],
             check=False,
@@ -132,7 +133,7 @@ def _committed_shared_rules(commit):
     source = "{}:{}".format(commit, CLAUDE_SHARED_PATH)
     try:
         result = subprocess.run(
-            ["git", "--no-replace-objects", "-C", str(CLAUDE_ROOT), "cat-file", "blob", source],
+            ["git", "--no-replace-objects", "-C", str(SHARED_ROOT), "cat-file", "blob", source],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -654,7 +655,7 @@ def _canonical_home(value):
         raise HarnessError("home must be an existing directory: {}".format(exc)) from exc
     if not home.is_dir() or home.is_symlink():
         raise HarnessError("home must be an existing, non-symlink directory")
-    protected = (CLAUDE_HOME.resolve(strict=False), CLAUDE_ROOT.resolve(strict=False))
+    protected = (CLAUDE_HOME.resolve(strict=False), SHARED_ROOT.resolve(strict=False))
     if any(home == root or root in home.parents for root in protected):
         raise HarnessError("refusing a harness source or Claude runtime path as --home: {}".format(home))
     return home
@@ -795,35 +796,38 @@ def _digest_record(record):
     return _sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
 
 
-def _atomic_write(path, data, mode=None):
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _atomic_write(path, data, mode=None, *, before_replace=None):
+    if before_replace is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".harness-", dir=str(path.parent))
     try:
         if mode is not None:
             os.fchmod(fd, mode)
-        with os.fdopen(fd, "wb") as stream:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, str(path))
     except Exception:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
         try:
             os.unlink(temporary)
         except OSError:
             pass
         raise
+    finally:
+        os.close(fd)
 
 
-def _atomic_symlink(path, link):
+def _atomic_symlink(path, link, *, before_replace=None):
     fd, temporary = tempfile.mkstemp(prefix=".harness-link-", dir=str(path.parent))
     os.close(fd)
     os.unlink(temporary)
     try:
         os.symlink(link, temporary)
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, str(path))
     finally:
         try:
@@ -836,7 +840,7 @@ def _exclusive_write(path, data, mode):
     fd, temporary = tempfile.mkstemp(prefix=".harness-exclusive-", dir=str(path.parent))
     try:
         os.fchmod(fd, mode)
-        with os.fdopen(fd, "wb") as stream:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
@@ -844,13 +848,8 @@ def _exclusive_write(path, data, mode):
             os.link(temporary, str(path))
         except FileExistsError as exc:
             raise HarnessError("refusing to overwrite existing artifact: {}".format(path)) from exc
-    except Exception:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-        raise
     finally:
+        os.close(fd)
         try:
             os.unlink(temporary)
         except OSError:
@@ -1350,11 +1349,13 @@ def _apply_plan_locked(plan, plan_path):
 def _decode_inverse(value, label):
     try:
         return base64.b64decode(value, validate=True).decode("utf-8")
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (TypeError, ValueError) as exc:
         raise HarnessError("invalid receipt {} data".format(label)) from exc
 
 
 def _inverse_config(raw, edits):
+    if not isinstance(edits, list):
+        raise HarnessError("invalid config inverse edit list")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -1387,6 +1388,57 @@ def rollback_receipt(receipt_value):
         return _rollback_receipt_locked(receipt)
 
 
+def _rollback_target(home, path, name, entry):
+    before, after = entry["before"], entry["after"]
+    previous_mode = entry.get("previous_mode")
+    active_mode = previous_mode
+    if after["kind"] == "file" and active_mode is None:
+        active_mode = 0o600 if name == "config" else 0o644
+
+    def state():
+        _assert_safe_ancestors(home, path, include_target=(name != "skill"))
+        identity = _identity(path)
+        mode = stat.S_IMODE(path.lstat().st_mode) if identity["kind"] == "file" else None
+        return identity, mode
+
+    expected_before = (before, previous_mode if before["kind"] == "file" else None)
+    expected_after = (after, active_mode if after["kind"] == "file" else None)
+
+    def require_active(current):
+        if current != expected_after:
+            raise HarnessError("refusing to overwrite intervening target change")
+
+    current = state()
+    if current == expected_before:
+        return False
+    require_active(current)
+
+    def before_replace():
+        require_active(state())
+
+    if before["kind"] == "absent":
+        path.unlink()
+    elif before["kind"] == "symlink":
+        _atomic_symlink(path, before["link"], before_replace=before_replace)
+    else:
+        if name == "config":
+            raw = _read_bytes(path)
+            require_active((_after_file(raw), current[1]))
+            previous = _inverse_config(raw, entry.get("inverse_managed_edits", []))
+        else:
+            try:
+                previous = base64.b64decode(entry["previous_file_b64"], validate=True)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise HarnessError("invalid previous file data") from exc
+        if _after_file(previous) != before:
+            raise HarnessError("previous file data does not reproduce the recorded pre-activation identity")
+        before_replace()
+        _atomic_write(path, previous, previous_mode, before_replace=before_replace)
+    if state() != expected_before:
+        raise HarnessError("target changed during rollback verification")
+    return True
+
+
 def _rollback_receipt_locked(receipt):
     scope = _plan_scope(receipt)
     home = _canonical_home(receipt.get("home", ""))
@@ -1397,10 +1449,38 @@ def _rollback_receipt_locked(receipt):
     by_name = {}
     for entry in entries:
         name = entry.get("name") if isinstance(entry, dict) else None
-        if name not in allowed or name in by_name or entry.get("path") != str(allowed.get(name)):
+        if (
+            not isinstance(name, str)
+            or name not in allowed
+            or name in by_name
+            or entry.get("path") != str(allowed[name])
+        ):
             raise HarnessError("receipt target allowlist mismatch")
+        before, after = entry.get("before"), entry.get("after")
+        active_kind = "symlink" if name == "skill" else "file"
+        if (
+            not isinstance(before, dict)
+            or before.get("kind") not in ("absent", active_kind)
+            or not isinstance(after, dict)
+            or after.get("kind") != active_kind
+        ):
+            raise HarnessError("invalid receipt target identity for {}".format(name))
+        if before["kind"] == "absent" and before != {"kind": "absent"}:
+            raise HarnessError("invalid absent target identity for {}".format(name))
+        elif before["kind"] == "file":
+            mode = entry.get("previous_mode")
+            if type(mode) is not int or not 0 <= mode <= 0o777:
+                raise HarnessError("invalid previous file mode for {}".format(name))
+        elif before["kind"] == "symlink":
+            link = before.get("link")
+            if (
+                not isinstance(link, str)
+                or not link
+                or "\0" in link
+                or before != {"kind": "symlink", "link": link}
+            ):
+                raise HarnessError("invalid previous link for {}".format(name))
         by_name[name] = entry
-        _assert_safe_ancestors(home, allowed[name], include_target=(name != "skill"))
 
     created_dirs = receipt.get("created_dirs")
     if not isinstance(created_dirs, list) or not all(isinstance(item, str) for item in created_dirs):
@@ -1411,93 +1491,36 @@ def _rollback_receipt_locked(receipt):
     if any(Path(item) not in allowed_dirs for item in created_dirs):
         raise HarnessError("receipt created directory allowlist mismatch")
 
-    current = {name: _identity(allowed[name]) for name in by_name}
-    if all(current[name] == by_name[name]["before"] for name in by_name):
+    restored = 0
+    issues = {}
+    for name, entry in by_name.items():
+        path = allowed[name]
+        try:
+            if _rollback_target(home, path, name, entry):
+                restored += 1
+        except (HarnessError, OSError) as exc:
+            issues[path] = str(exc)
+
+    for raw_directory in reversed(created_dirs):
+        directory = Path(raw_directory)
+        if any(directory in path.parents for path in issues):
+            continue
+        try:
+            _assert_safe_ancestors(home, directory)
+            directory.rmdir()
+        except HarnessError as exc:
+            issues[directory] = str(exc)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+                issues[directory] = str(exc)
+
+    if restored:
+        print("Rolled back {} target(s).".format(restored))
+    if issues:
+        details = "\n".join("  {}: {}".format(path, issue) for path, issue in issues.items())
+        raise HarnessError("rollback incomplete; review these paths and retry the same receipt:\n" + details)
+    if not restored:
         print("Already rolled back.")
-        return
-    for name, entry in by_name.items():
-        if current[name] != entry.get("after"):
-            raise HarnessError("refusing to overwrite intervening target change: {}".format(allowed[name]))
-
-    restore_data = {}
-    for name, entry in by_name.items():
-        before = entry["before"]
-        if name == "config" and before["kind"] == "file":
-            restore_data[name] = _inverse_config(
-                _read_bytes(allowed[name]), entry.get("inverse_managed_edits", [])
-            )
-            if _sha256(restore_data[name]) != before["sha256"]:
-                raise HarnessError("config inverse does not reproduce the recorded pre-activation hash")
-        elif before["kind"] == "file":
-            try:
-                restore_data[name] = base64.b64decode(entry["previous_file_b64"], validate=True)
-            except (KeyError, ValueError) as exc:
-                raise HarnessError("invalid previous file data for {}".format(name)) from exc
-            if _sha256(restore_data[name]) != before["sha256"]:
-                raise HarnessError("previous file data hash mismatch for {}".format(name))
-        if before["kind"] == "file" and not isinstance(entry.get("previous_mode"), int):
-            raise HarnessError("missing previous file mode for {}".format(name))
-
-    snapshots = {}
-    restored = []
-    try:
-        for name, entry in by_name.items():
-            path = allowed[name]
-            snapshots[name] = (
-                (_read_bytes(path), path.stat().st_mode & 0o777)
-                if entry["after"]["kind"] == "file"
-                else (None, None)
-            )
-            before = entry["before"]
-            if before["kind"] == "absent":
-                path.unlink()
-            else:
-                _restore_snapshot(
-                    path,
-                    before,
-                    restore_data.get(name),
-                    entry.get("previous_mode"),
-                )
-            restored.append(name)
-            if _identity(path) != before:
-                raise HarnessError("rollback verification failed: {}".format(path))
-        for raw_directory in reversed(created_dirs):
-            directory = Path(raw_directory)
-            try:
-                directory.relative_to(home)
-            except ValueError as exc:
-                raise HarnessError("receipt directory escapes home: {}".format(directory)) from exc
-            try:
-                directory.rmdir()
-            except OSError:
-                pass
-    except Exception as exc:
-        recovery_errors = []
-        for name in reversed(restored):
-            try:
-                if _identity(allowed[name]) != by_name[name]["before"]:
-                    recovery_errors.append(
-                        "{}: not recovered because the target changed after this rollback write".format(
-                            allowed[name]
-                        )
-                    )
-                    continue
-                _restore_snapshot(
-                    allowed[name],
-                    by_name[name]["after"],
-                    snapshots[name][0],
-                    snapshots[name][1],
-                )
-            except Exception as recovery_exc:
-                recovery_errors.append("{}: {}".format(allowed[name], recovery_exc))
-        if recovery_errors:
-            message = "rollback failed; safe recovery was incomplete: {}; recovery errors: {}".format(
-                exc, "; ".join(recovery_errors)
-            )
-        else:
-            message = "rollback failed and restored targets were recovered: {}".format(exc)
-        raise HarnessError(message) from exc
-    print("Rolled back {} target(s).".format(len(entries)))
 
 
 def status(home_value):

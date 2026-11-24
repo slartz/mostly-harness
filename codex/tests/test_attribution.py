@@ -1,3 +1,4 @@
+from datetime import date
 import hashlib
 import json
 import os
@@ -53,7 +54,8 @@ class AttributionTests(unittest.TestCase):
         self.temp.cleanup()
 
     def rollout(self, identity, *lines, parent=None):
-        directory = self.sessions / "2026" / "09" / "14"
+        today = date.today()
+        directory = self.sessions / f"{today.year:04d}" / f"{today.month:02d}" / f"{today.day:02d}"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"rollout-{identity}.jsonl"
         source = {"origin": "cli"}

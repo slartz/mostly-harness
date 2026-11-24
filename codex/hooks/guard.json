@@ -1,11 +1,11 @@
 {
   "mode": {
-    "taskoutput": "enforce",
-    "agentmodel": "enforce",
-    "readsize": "enforce",
-    "pdf": "enforce",
-    "budget": "enforce",
-    "reread": "enforce"
+    "taskoutput": "warn",
+    "agentmodel": "warn",
+    "readsize": "warn",
+    "pdf": "warn",
+    "budget": "off",
+    "reread": "off"
   },
   "exempt_paths": [],
   "read_max_bytes": 150000,
@@ -31,7 +31,7 @@
   "attribution_tail_bytes": 262144,
   "attribution_head_bytes": 65536,
   "attribution_max_files": 96,
-  "attribution_retry_count": 6,
+  "attribution_retry_count": 2,
   "attribution_retry_delay_sec": 0.05,
   "usage_record_max_bytes": 262144,
   "debug": false

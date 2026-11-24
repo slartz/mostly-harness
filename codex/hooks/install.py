@@ -17,8 +17,54 @@ except ModuleNotFoundError:
     import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+HOOK_DIRNAME = 'hooks'
 BEGIN = '# BEGIN Codex harness waste guards v1'
 END = '# END Codex harness waste guards v1'
+PLAN_SCHEMA = 'codex-waste-guards-plan-v5'
+REVIEWED_SCHEMAS = {'codex-waste-guards-plan-v2', 'codex-waste-guards-plan-v3',
+                    'codex-waste-guards-plan-v4', PLAN_SCHEMA}
+DEFAULT_PYTHON = Path('/usr/bin/python3')
+EVENTS = {'PreToolUse': ('runtime', 'guard', 'attribution'),
+          'UserPromptSubmit': ('runtime', 'context_guard')}
+HOOK_SOURCES = ('guard.py', 'context_guard.py', 'runtime.py', 'attribution.py')
+HOOK_VERIFIER = r'''
+import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+import types
+
+root = Path(sys.argv[1])
+expected = EXPECTED
+modules = MODULES
+
+def read_flags(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+try:
+    if any(path.is_symlink() for path in (root, *root.parents)):
+        raise OSError()
+    sources = {}
+    for name, (size, digest) in expected.items():
+        filename = root / name
+        with open(filename, 'rb', opener=read_flags) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError()
+            raw = stream.read(size + 1)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise OSError()
+        sources[name] = compile(raw, str(filename), 'exec')
+except (OSError, SyntaxError):
+    sys.stderr.write('[waste-guard] Source changed or unavailable; review a new hook plan.\n')
+    sys.exit(0)
+
+for name in modules:
+    module = types.ModuleType('__main__' if name == modules[-1] else name)
+    module.__file__ = str(root / (name + '.py'))
+    sys.modules[module.__name__] = module
+    exec(sources[name + '.py'], vars(module))
+'''
 
 
 def digest(raw):
@@ -36,8 +82,12 @@ def regular(path, missing=False):
     return path.read_bytes()
 
 
-SENSITIVE_KEY = re.compile(r'password|secret|credential|authorization|api[_-]?key|token|bearer')
-CONTEXT_KEYS = {'model_context_window', 'model_auto_compact_token_limit', 'tool_output_token_limit'}
+SENSITIVE_KEY = re.compile(
+    r'(?:^|[_-])(?:password|passwd|passphrase|secret(?:[_-]?key)?|credentials?|authorization|'
+    r'(?:api|access|private)[_-]?key|bearer|token)(?:[_-](?:value|string))?$')
+SENSITIVE_VALUE = re.compile(
+    r'\b(?:sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,})'
+    r'|\bBearer\s+\S+|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----', re.IGNORECASE)
 
 
 def parse_config(text):
@@ -50,38 +100,48 @@ def parse_config(text):
 def contains_sensitive_fields(value):
     if isinstance(value, dict):
         for key, field in value.items():
-            key = key.lower()
-            if key in {'env', 'http_headers', 'headers'} or (
-                    key not in CONTEXT_KEYS and SENSITIVE_KEY.search(key)):
+            key = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1_\2', key)
+            key = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', key).lower()
+            if key in {'env', 'http_headers', 'headers'} or SENSITIVE_KEY.search(key):
                 return True
             if contains_sensitive_fields(field):
                 return True
-    elif isinstance(value, list):
+    if isinstance(value, list):
         return any(contains_sensitive_fields(field) for field in value)
-    return False
+    return isinstance(value, str) and bool(SENSITIVE_VALUE.search(value))
 
 
 def secret_check(raw):
     # Refuse to back up authentication-bearing config; never print matched values.
     text = raw.decode('utf-8')
-    if (contains_sensitive_fields(parse_config(text))
-            or re.search(r'\bsk-[A-Za-z0-9_-]{16,}|Bearer\s+\S+', text)):
-        raise ValueError('Config may contain credentials: backup and installation refused; no values copied.')
+    config = parse_config(text)
+    if SENSITIVE_VALUE.search(text) or contains_sensitive_fields(config):
+        raise ValueError('Config environment/header maps or values may contain credentials; '
+                         'backup refused; no values copied.')
 
 
-def fragment():
+def python_path(value):
+    path = Path(value)
+    if not path.is_absolute() or '..' in path.parts or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError('Hook Python must be an absolute path to a stable, executable interpreter.')
+    return path
+
+
+def fragment(python=DEFAULT_PYTHON):
     parts = [BEGIN]
-    expected = {name: digest(regular(ROOT / 'hooks' / name)) for name in ('guard.py', 'context_guard.py', 'runtime.py', 'attribution.py')}
-    for event, filename in (('PreToolUse', 'attribution.py'), ('UserPromptSubmit', 'context_guard.py')):
-        # The verifier is inside the trusted definition, not another mutable file.
-        code = ('import hashlib,pathlib,runpy,sys; p=pathlib.Path(' + repr(str(ROOT / 'hooks')) + '); '
-                'expected=' + repr(expected) + '; '
-                'ok=all((p/n).is_file() and not (p/n).is_symlink() and hashlib.sha256((p/n).read_bytes()).hexdigest()==h '
-                'for n,h in expected.items()); '
-                'sys.stderr.write("[waste-guard] Source changed; review a new hook plan.\\n") if not ok else None; '
-                'sys.exit(2) if not ok else None; sys.path.insert(0,str(p)); '
-                'runpy.run_path(str(p/' + repr(filename) + '),run_name="__main__")')
-        command = shlex.join([sys.executable, '-I', '-c', code])
+    hooks = ROOT / HOOK_DIRNAME
+    expected = {}
+    for name in HOOK_SOURCES:
+        raw = regular(hooks / name)
+        expected[name] = (len(raw), digest(raw))
+    launcher = ('if [ ! -f "$1" ] || [ ! -x "$1" ]; then '
+                'printf "%s\\n" "[waste-guard] Hook Python unavailable; review a new hook plan." >&2; '
+                'exit 0; fi; exec "$@"')
+    for event, modules in EVENTS.items():
+        # Load the verified bytes directly so imports cannot use stale bytecode or changed files.
+        code = HOOK_VERIFIER.replace('EXPECTED', repr(expected)).replace('MODULES', repr(modules))
+        command = shlex.join(['/bin/sh', '-c', launcher, 'waste-guard', str(python),
+                              '-I', '-B', '-S', '-c', code, str(hooks)])
         parts += ['[[hooks.' + event + ']]']
         if event == 'PreToolUse':
             parts += ['matcher = ".*"']
@@ -90,20 +150,63 @@ def fragment():
     return ('\n'.join(parts) + END + '\n').encode()
 
 
-def merge(raw, previous_fragment=None):
+def managed_parts(text):
+    if BEGIN not in text and END not in text:
+        return None
+    if text.count(BEGIN) != 1 or text.count(END) != 1:
+        raise ValueError('Ambiguous managed hook markers.')
+    start, stop = text.index(BEGIN), text.index(END) + len(END)
+    if (start >= stop or (start and text[start - 1] != '\n') or
+            text[start + len(BEGIN):start + len(BEGIN) + 1] != '\n' or text[stop:stop + 1] != '\n'):
+        raise ValueError('Invalid managed hook marker lines.')
+    return text[:start], text[start:stop + 1], text[stop + 1:]
+
+
+def remove_fragment(parts):
+    before, fragment_text, after = parts
+    output = before + after
+    current = parse_config(before + fragment_text + after)
+    remaining = parse_config(output)
+    managed = parse_config(fragment_text)
+    error = 'Managed hook block does not contain exactly the two reviewed TOML entries.'
+    if (set(managed) != {'hooks'} or not isinstance(managed['hooks'], dict)
+            or set(managed['hooks']) != set(EVENTS)):
+        raise ValueError(error)
+    hooks = current.get('hooks', {})
+    remaining_hooks = remaining.get('hooks', {})
+    if not all(isinstance(value, dict) for value in (hooks, remaining_hooks)):
+        raise ValueError(error)
+    for event, entries in managed['hooks'].items():
+        existing = hooks.get(event, [])
+        kept = remaining_hooks.get(event, [])
+        if (not all(isinstance(value, list) for value in (entries, existing, kept))
+                or len(entries) != 1
+                or not any(existing[i:i + 1] == entries and existing[:i] + existing[i + 1:] == kept
+                           for i in range(len(existing)))):
+            raise ValueError(error)
+        if event in remaining_hooks:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+    if not hooks and 'hooks' not in remaining:
+        current.pop('hooks', None)
+    if current != remaining:
+        raise ValueError('Removing the managed hook block would alter unrelated TOML settings.')
+    return output.encode()
+
+
+def merge(raw, previous_fragment=None, *, block=None):
     text = (raw or b'').decode('utf-8')
-    block = fragment().decode()
-    if BEGIN in text or END in text:
-        if text.count(BEGIN) != 1 or text.count(END) != 1:
-            raise ValueError('Ambiguous managed hook markers.')
-        before, rest = text.split(BEGIN, 1)
-        old, after = rest.split(END, 1)
-        existing = BEGIN + old + END + '\n'
+    block = fragment().decode() if block is None else block
+    parts = managed_parts(text)
+    if parts is not None:
+        before, existing, after = parts
+        if existing != block and existing != previous_fragment:
+            raise ValueError('Existing managed hooks differ; review an explicit update before replacing.')
+        remove_fragment(parts)
         if existing == block:
             return raw
-        if not isinstance(previous_fragment, str) or existing != previous_fragment:
-            raise ValueError('Existing managed hooks differ; review an explicit update before replacing.')
-        return (before + block.rstrip('\n') + after).encode()
+        return (before + block + after).encode()
     if previous_fragment is not None:
         raise ValueError('The previously reviewed hook block is missing; refusing an upgrade.')
     # Append-only TOML arrays preserve unrelated bytes. Refuse representations
@@ -129,11 +232,12 @@ def merge(raw, previous_fragment=None):
 
 
 def source_hashes():
-    paths = list((ROOT / 'hooks').glob('*.py')) + [ROOT / 'hooks/guard.json']
+    paths = [ROOT / HOOK_DIRNAME / name for name in (*HOOK_SOURCES, 'guard.json')]
+    paths.append(Path(__file__).resolve())
     return {str(p): digest(regular(p)) for p in sorted(paths)}
 
 
-def build_plan(home, previous_fragment=None):
+def validate_home(home):
     home = Path(home)
     if not home.is_absolute() or '..' in home.parts:
         raise ValueError('Home must be an absolute normalized path.')
@@ -141,26 +245,33 @@ def build_plan(home, previous_fragment=None):
         raise ValueError('The harness checkout is read-only for configuration targets.')
     if '.claude' in home.parts:
         raise ValueError('Claude paths are read-only.')
-    codex = home / '.codex'
-    config = regular(codex / 'config.toml', missing=True)
+    return home
+
+
+def build_plan(home, previous_fragment=None, python=DEFAULT_PYTHON):
+    home = validate_home(home)
+    python = python_path(python)
+    config = regular(home / '.codex/config.toml', missing=True)
     secret_check(config or b'')
-    output = merge(config, previous_fragment)
+    hook_fragment = fragment(python).decode()
+    output = merge(config, previous_fragment, block=hook_fragment)
     parse_config(output.decode('utf-8'))
-    return {'schema': 'codex-waste-guards-plan-v4', 'home': str(home), 'sources': source_hashes(),
+    return {'schema': PLAN_SCHEMA, 'home': str(home), 'python': str(python), 'sources': source_hashes(),
             'previous_hook_fragment': previous_fragment,
             'targets': {'config.toml': {'before': digest(config) if config is not None else None,
                                         'after': digest(output), 'changed': config != output}},
-            'hook_fragment': fragment().decode(),
+            'hook_fragment': hook_fragment,
             'notes': ['Backup config before changing it (0600, local ignored cache); abort if suspected secrets.',
                       'Preserve existing hooks.json and all trust/permission/model values.',
                       'Both hooks.json and inline hooks load; Codex may warn about two representations.',
                       'New definitions require normal /hooks review. No trust bypass or trust-state writes.',
+                      'Review the mutable guard policy and any process-scoped overrides before using them.',
                       'Attribution-dependent enforcement requires recorded live proof before enabling.']}
 
 
-def atomic(path, raw):
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+def atomic(path, raw, *, exclusive=False):
     regular(path, missing=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(prefix='.waste-', dir=str(path.parent))
     try:
         with os.fdopen(fd, 'wb') as stream:
@@ -168,19 +279,26 @@ def atomic(path, raw):
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        if exclusive:
+            os.link(tmp, path)
+        else:
+            os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
 
 
 def apply(plan):
+    if not isinstance(plan, dict) or plan.get('schema') != PLAN_SCHEMA:
+        raise ValueError('Unsupported install plan; make and review a fresh plan.')
     home = Path(plan['home'])
-    if build_plan(home, plan.get('previous_hook_fragment')) != plan:
+    if build_plan(home, plan.get('previous_hook_fragment'), plan.get('python', DEFAULT_PYTHON)) != plan:
         raise ValueError('Source or target drift since preview; make and review a fresh plan.')
     codex = home / '.codex'
     before = {name: regular(codex / name, missing=True) for name in plan['targets']}
-    outputs = {'config.toml': merge(before['config.toml'], plan.get('previous_hook_fragment'))}
+    current_fragment = fragment(Path(plan['python'])).decode()
+    outputs = {'config.toml': merge(before['config.toml'], plan.get('previous_hook_fragment'),
+                                    block=current_fragment)}
     if any((digest(raw) if raw is not None else None) != plan['targets'][name]['before']
            for name, raw in before.items()):
         raise ValueError('Target drift since preview.')
@@ -218,35 +336,103 @@ def apply(plan):
     return receipt
 
 
+def reviewed_fragment(plan):
+    if not isinstance(plan, dict) or plan.get('schema') not in REVIEWED_SCHEMAS:
+        raise ValueError('Unsupported reviewed hook plan.')
+    block = plan.get('hook_fragment')
+    parts = managed_parts(block) if isinstance(block, str) else None
+    if parts is None or parts[0] or parts[2]:
+        raise ValueError('Reviewed plan lacks a valid hook fragment.')
+    return block
+
+
+def receipt_backup(path, plan):
+    path = Path(path).absolute()
+    backup_root = ROOT / 'cache/waste-guards/backups'
+    if ('..' in path.parts or path.parent.parent != backup_root or path.name != 'receipt.json'
+            or not re.fullmatch(r'[0-9]{8}T[0-9]{12}Z', path.parent.name)):
+        raise ValueError('Receipt must be an install receipt under the checkout backup directory.')
+    receipt = json.loads(regular(path))
+    if (not isinstance(receipt, dict) or receipt.get('targets') != plan['targets']
+            or receipt.get('backup') != str(path.parent)
+            or not isinstance(receipt.get('changed'), list) or 'config.toml' not in receipt['changed']):
+        raise ValueError('Receipt does not match config installation in the reviewed plan.')
+    return path.parent / 'config.toml'
+
+
+def uninstall(plan, receipt_path=None):
+    block = reviewed_fragment(plan)
+    config = validate_home(plan['home']) / '.codex/config.toml'
+    raw = regular(config, missing=True)
+    parts = managed_parts((raw or b'').decode('utf-8'))
+    if parts is None:
+        return {'status': 'already uninstalled', 'changed': []}
+    if parts[1] != block:
+        raise ValueError('Managed hook block differs from the reviewed plan; nothing removed.')
+    output = remove_fragment(parts)
+    backup = receipt_backup(receipt_path, plan) if receipt_path is not None else None
+    if backup is not None and not plan.get('previous_hook_fragment'):
+        target = plan['targets']['config.toml']
+        if digest(raw) == target['after']:
+            saved = regular(backup, missing=target['before'] is None)
+            saved_hash = None if saved is None else digest(saved)
+            if saved_hash != target['before'] or merge(saved, block=block) != raw:
+                raise ValueError('Backup does not match the original config in the reviewed plan.')
+            output = saved
+    if regular(config, missing=True) != raw:
+        raise ValueError('Config changed during uninstall; nothing removed.')
+    if output is None:
+        config.unlink()
+    else:
+        atomic(config, output)
+    return {'status': 'uninstalled', 'changed': ['config.toml']}
+
+
+def write_plan(path, plan):
+    path = Path(path).absolute()
+    if '..' in path.parts or ROOT / 'cache' not in path.parents:
+        raise ValueError('Plan output must be under the checkout cache directory.')
+    if path.exists() or path.is_symlink():
+        raise ValueError('Plan output already exists; choose a new file.')
+    atomic(path, json.dumps(plan, indent=2).encode(), exclusive=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('plan', 'apply'))
+    parser.add_argument('action', choices=('plan', 'apply', 'uninstall'))
     parser.add_argument('--home', type=Path, default=Path.home())
     parser.add_argument('--out', type=Path)
     parser.add_argument('--plan', type=Path)
+    parser.add_argument('--python', type=Path, help='Absolute hook interpreter path (default /usr/bin/python3).')
+    parser.add_argument('--receipt', type=Path, help='Optional install receipt for an exact uninstall.')
     parser.add_argument('--upgrade-from', type=Path,
                         help='Previously reviewed plan whose exact hook block may be replaced.')
     args = parser.parse_args()
     try:
         if args.action == 'plan':
+            if args.plan or args.receipt:
+                raise ValueError('--plan and --receipt cannot be used when creating a plan.')
             previous = None
             if args.upgrade_from:
                 prior = json.loads(regular(args.upgrade_from.absolute()))
-                if prior.get('home') != str(args.home.absolute()) or prior.get('schema') not in (
-                        'codex-waste-guards-plan-v2', 'codex-waste-guards-plan-v3', 'codex-waste-guards-plan-v4'):
-                    raise ValueError('Previous plan has the wrong home or schema.')
-                previous = prior.get('hook_fragment')
-                if not isinstance(previous, str) or not previous.startswith(BEGIN + '\n') or not previous.endswith(END + '\n'):
-                    raise ValueError('Previous plan lacks a valid hook fragment.')
-            result = build_plan(args.home.absolute(), previous)
+                previous = reviewed_fragment(prior)
+                if prior.get('home') != str(args.home.absolute()):
+                    raise ValueError('Previous plan has the wrong home.')
+            result = build_plan(args.home.absolute(), previous, args.python or DEFAULT_PYTHON)
             if args.out:
-                if args.out.exists() or args.out.is_symlink():
-                    raise ValueError('Plan output already exists; choose a new file.')
-                atomic(args.out.absolute(), json.dumps(result, indent=2).encode())
+                write_plan(args.out, result)
         else:
             if not args.plan:
                 raise ValueError('--plan is required; review a plan and obtain approval first.')
-            result = apply(json.loads(regular(args.plan)))
+            if args.out or args.upgrade_from or args.python:
+                raise ValueError('--out, --upgrade-from and --python are only available when planning.')
+            plan = json.loads(regular(args.plan.absolute()))
+            if args.action == 'apply':
+                if args.receipt:
+                    raise ValueError('--receipt is only available when uninstalling.')
+                result = apply(plan)
+            else:
+                result = uninstall(plan, args.receipt)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, KeyError) as error:
         print('ERROR: ' + str(error), file=sys.stderr)

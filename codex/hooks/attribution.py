@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -13,17 +14,71 @@ from typing import Any
 import guard
 
 
+MAX_DISCOVERY_FILES = 96
+MAX_DISCOVERY_ENTRIES = 512
+MAX_HEAD_BYTES = 65_536
+MAX_TAIL_BYTES = 262_144
+MAX_ATTRIBUTION_ATTEMPTS = 3
+MAX_ATTRIBUTION_DELAY_SEC = 0.05
+
+
+def _dated_directory(root: Path, day: date) -> Path:
+    return root / f"{day.year:04d}" / f"{day.month:02d}" / f"{day.day:02d}"
+
+
+def _candidate_files(config: dict[str, Any], transcript_path: str) -> list[Path] | None:
+    """Return bounded candidates, or decline attribution on an incomplete scan."""
+    root = Path(str(config.get("sessions_dir") or "~/.codex/sessions")).expanduser().resolve()
+    limit = min(MAX_DISCOVERY_FILES, max(1, int(config.get("attribution_max_files", MAX_DISCOVERY_FILES))))
+    days = {date.today(), datetime.now(timezone.utc).date()}
+    directories = {root}
+    directories.update(
+        _dated_directory(root, day - timedelta(days=offset))
+        for day in days
+        for offset in range(3)
+    )
+    candidates = set()
+    if transcript_path:
+        path = Path(transcript_path).expanduser().resolve()
+        if path.is_relative_to(root) and path.suffix == ".jsonl" and path.is_file():
+            candidates.add(path)
+            parts = path.relative_to(root).parts
+            if len(parts) == 4:
+                try:
+                    day = date(*(int(part) for part in parts[:3]))
+                except ValueError:
+                    pass
+                else:
+                    if path.parent == _dated_directory(root, day):
+                        directories.add(path.parent)
+    scanned = 0
+    for directory in sorted(directories):
+        try:
+            if directory.resolve() != directory:
+                continue
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    scanned += 1
+                    if scanned > MAX_DISCOVERY_ENTRIES:
+                        return None
+                    if entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False):
+                        candidates.add(Path(entry.path))
+                        if len(candidates) > limit:
+                            return None
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return sorted(candidates)
+
+
 def _eligible_calls(
-    data: dict[str, Any], config: dict[str, Any]
+    candidates: list[Path], session_id: str, config: dict[str, Any]
 ) -> list[tuple[str, str, Path]]:
-    session_id = data.get("session_id")
-    if not isinstance(session_id, str) or not session_id:
-        return []
+    head_bytes = min(MAX_HEAD_BYTES, max(1, int(config.get("attribution_head_bytes", MAX_HEAD_BYTES))))
     eligible = []
-    for path in guard._candidate_files(config, str(data.get("transcript_path") or "")):
-        meta = guard._session_metadata(
-            path, int(config.get("attribution_head_bytes", 65_536))
-        )
+    for path in candidates:
+        meta = guard._session_metadata(path, head_bytes)
         if not meta:
             continue
         identity = guard._meta_identity(meta)
@@ -184,15 +239,19 @@ def attribute_call(data: dict[str, Any], config: dict[str, Any]) -> dict[str, An
         return None
     turn_id = data.get("turn_id")
     usable_turn = turn_id if isinstance(turn_id, str) and turn_id else None
-    attempts = max(1, int(config.get("attribution_retry_count", 6)))
-    delay = max(0.0, float(config.get("attribution_retry_delay_sec", 0.05)))
-    tail_bytes = int(config.get("attribution_tail_bytes", 262_144))
+    attempts = min(MAX_ATTRIBUTION_ATTEMPTS, max(1, int(config.get("attribution_retry_count", 2))))
+    delay = min(MAX_ATTRIBUTION_DELAY_SEC, max(0.0, float(config.get("attribution_retry_delay_sec", 0.05))))
+    tail_bytes = min(MAX_TAIL_BYTES, max(1, int(config.get("attribution_tail_bytes", MAX_TAIL_BYTES))))
+    candidates = _candidate_files(config, str(data.get("transcript_path") or ""))
+    if candidates is None:
+        _probe(data, config, None)
+        return None
+    eligible = _eligible_calls(candidates, session_id, config)
+    turn_fingerprint = _fingerprint(usable_turn) if usable_turn else None
     for attempt in range(attempts):
-        eligible = _eligible_calls(data, config)
         exact = {
             item for item in eligible if _tail_has_call(item[2], call_id, tail_bytes)
         }
-        turn_fingerprint = _fingerprint(usable_turn) if usable_turn else None
         turns = {
             item for item in eligible
             if turn_fingerprint
@@ -221,21 +280,11 @@ def attribute_call(data: dict[str, Any], config: dict[str, Any]) -> dict[str, An
 
 
 def handle(data: dict[str, Any], config: dict[str, Any] | None = None) -> int:
-    original = guard.attribute_call
-    guard.attribute_call = attribute_call
-    try:
-        return guard.handle(data, config)
-    finally:
-        guard.attribute_call = original
+    return guard.handle(data, config, resolver=attribute_call)
 
 
 def main() -> int:
-    original = guard.attribute_call
-    guard.attribute_call = attribute_call
-    try:
-        return guard.main()
-    finally:
-        guard.attribute_call = original
+    return guard.main(resolver=attribute_call)
 
 
 if __name__ == "__main__":

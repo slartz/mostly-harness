@@ -239,22 +239,15 @@ when those facts are decided; do not guess them.
         "Claude flags in chat", "Agents flag in chat"
     )
 
-    security_marker = "## Project-Specific Security\n"
     security = rendered["SECURITY.md"]
-    if security_marker not in security:
-        raise ScaffoldError(
-            "Expected Project-Specific Security section is absent from templates/security.md."
-        )
-    project_specific = security.split(security_marker, 1)[1]
-    rendered["SECURITY.md"] = (
-        "# {} — Security\n\n".format(name)
-        + "## Shared Security Baseline\n"
-        + "Read and follow the Universal Defaults section of `templates/security.md` in the "
-        + "harness repository. For secrets, the active Codex secret-handling overlay takes "
-        + "precedence over the shared template's `.env` storage guidance. "
-        + "This file records project-specific additions.\n\n"
-        + security_marker
-        + project_specific
+    for section in ("## Universal Defaults", "## Project-Specific Security"):
+        if section not in security.splitlines():
+            raise ScaffoldError("Expected {} section in templates/security.md.".format(section))
+    # Older template revisions recommended exporting secrets into the environment.
+    rendered["SECURITY.md"] = security.replace(
+        "use environment variables or .env files (.gitignored)",
+        "read secrets inline from the OS credential store. Use a gitignored .env file only "
+        "where project tooling requires one",
     )
 
     rendered["CLAUDE.md"] = CLAUDE_STUB

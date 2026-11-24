@@ -70,9 +70,10 @@ class PublicScaffoldTests(unittest.TestCase):
             self.assertIn("Review local reports.", agents)
             self.assertIn("[JOURNAL.md](JOURNAL.md)", agents)
             security = (target / "SECURITY.md").read_text(encoding="utf-8")
-            self.assertIn(
-                "Universal Defaults section of `templates/security.md` in the harness repository.", security
-            )
+            template = (checkout / "templates/security.md").read_text(encoding="utf-8")
+            self.assertEqual(security, template.replace("[Project Name]", "Example Tool", 1))
+            self.assertIn("## Universal Defaults", security)
+            self.assertIn("OS credential store", security)
             self.assertNotIn(str(root), security)
             self.assertEqual((target / "CLAUDE.md").read_bytes(), b"@AGENTS.md\n")
             status = subprocess.check_output([*git_command, "status", "--porcelain"], env=env)

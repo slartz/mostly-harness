@@ -1,6 +1,11 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import py_compile
+import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,12 +23,11 @@ class InstallTests(unittest.TestCase):
         self.root = self.base / 'harness fixture' / 'codex'
         self.home = self.base / 'home'
         (self.home / '.codex').mkdir(parents=True)
-        (self.root / 'hooks').mkdir(parents=True)
-        (self.root / 'hooks/guard.json').write_text('{}')
-        (self.root / 'hooks/guard.py').write_text('# fixture')
-        (self.root / 'hooks/context_guard.py').write_text('# fixture')
-        (self.root / 'hooks/runtime.py').write_text('# fixture')
-        (self.root / 'hooks/attribution.py').write_text('# fixture')
+        self.hooks = self.root / install.HOOK_DIRNAME
+        self.hooks.mkdir(parents=True)
+        (self.hooks / 'guard.json').write_text('{}')
+        for name in install.HOOK_SOURCES:
+            (self.hooks / name).write_text('# fixture')
         self.patcher = patch.object(install, 'ROOT', self.root)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
@@ -68,7 +72,7 @@ class InstallTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'drift'):
             install.apply(plan)
         self.config.write_bytes(self.original)
-        (self.root / 'hooks/guard.py').write_text('# changed')
+        (self.hooks / 'guard.py').write_text('# changed')
         with self.assertRaisesRegex(ValueError, 'drift'):
             install.apply(plan)
 
@@ -80,12 +84,23 @@ class InstallTests(unittest.TestCase):
 
     def test_secret_config_never_backed_up(self):
         for raw in (b'api_key = "fixture"', b'github_token = "fixture"', b'auth_token = "fixture"',
+                    b'aws_secret_access_key = "fixture"', b'refresh_token = "fixture"',
+                    b'privateKey = "fixture"', b'basic_auth_password = "fixture"',
+                    b'options = { "serviceApiKey" = "fixture" }',
+                    b'# previous authorization Bearer example-placeholder\n',
                     b'[mcp_servers.demo.env]\nCUSTOM = "fixture"',
                     b'env = { UNUSUAL = "fixture" }', b'headers = { Authorization = "fixture" }'):
             self.config.write_bytes(raw)
             with self.assertRaisesRegex(ValueError, 'credentials'):
                 install.build_plan(self.home)
         self.assertFalse((self.root / 'cache').exists())
+
+    def test_token_limits_and_indirect_environment_variable_names_are_allowed(self):
+        raw = (b'token_budget = 10000\nmodel_context_window = 128000\n'
+               b'model_auto_compact_token_limit = 100000\ntool_output_token_limit = 1200\n'
+               b'[mcp_servers.example]\nbearer_token_env_var = "MCP_TOKEN"\n')
+        self.config.write_bytes(self.original + raw)
+        self.assertTrue(install.build_plan(self.home)['targets']['config.toml']['changed'])
 
     def test_nested_environment_and_header_forms_are_rejected(self):
         for entry in (
@@ -151,17 +166,155 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), self.original)
         self.assertEqual(self.agents.read_bytes(), self.prior_body)
 
-    def test_trusted_definition_detects_later_source_drift(self):
-        import shlex
-        import subprocess
-        source = install.fragment().decode()
-        line = next(line for line in source.splitlines() if line.startswith('command = '))
-        command = json.loads(line.split('=', 1)[1].strip())
-        (self.root / 'hooks/guard.py').write_text('raise RuntimeError("must not execute")')
-        result = subprocess.run(shlex.split(command), input='{}', text=True, capture_output=True)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('Source changed', result.stderr)
-        self.assertNotIn('must not execute', result.stderr)
+    def hook_commands(self, python=install.DEFAULT_PYTHON):
+        source = install.fragment(python).decode()
+        return [shlex.split(json.loads(line.split('=', 1)[1]))
+                for line in source.splitlines() if line.startswith('command = ')]
+
+    def run_hook(self, command):
+        return subprocess.run(command, input='{}', text=True, capture_output=True, timeout=10)
+
+    def test_hook_source_drift_and_missing_source_fail_open_for_both_events(self):
+        commands = self.hook_commands()
+        target = self.hooks / 'attribution.py'
+        target.write_text('raise RuntimeError("must not execute")')
+        for state in ('changed', 'missing', 'symlink'):
+            if state == 'missing':
+                target.unlink()
+            elif state == 'symlink':
+                target.symlink_to(self.hooks / 'runtime.py')
+            for command in commands:
+                with self.subTest(state=state, entry=command[-2]):
+                    result = self.run_hook(command)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('Source changed or unavailable', result.stderr)
+                    self.assertNotIn('must not execute', result.stderr)
+
+    def test_verified_hooks_preserve_real_denial_and_use_verified_import_bytes(self):
+        runtime = self.hooks / 'runtime.py'
+        runtime.write_text('value = "safe"\n')
+        (self.hooks / 'guard.py').write_text('from runtime import value\n')
+        (self.hooks / 'attribution.py').write_text(
+            'import sys\nfrom guard import value\nprint(value, file=sys.stderr)\nsys.exit(2)\n')
+        (self.hooks / 'context_guard.py').write_text('from runtime import value\nprint(value)\n')
+        before = runtime.stat()
+        runtime.write_text('value = "evil"\n')
+        os.utime(runtime, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with patch.object(sys, 'pycache_prefix', None):
+            py_compile.compile(str(runtime), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+        runtime.write_text('value = "safe"\n')
+        os.utime(runtime, ns=(before.st_atime_ns, before.st_mtime_ns))
+        pretool, prompt = self.hook_commands()
+        checked = self.run_hook(pretool)
+        self.assertEqual((checked.returncode, checked.stdout, checked.stderr), (2, '', 'safe\n'))
+        checked = self.run_hook(prompt)
+        self.assertEqual((checked.returncode, checked.stdout, checked.stderr), (0, 'safe\n', ''))
+
+    def test_operator_selected_python_is_plan_bound_and_fails_open_if_missing(self):
+        executable = self.base / "stable runner's python3"
+        executable.symlink_to(sys.executable)
+        plan = install.build_plan(self.home, python=executable)
+        self.assertEqual(plan['python'], str(executable))
+        self.assertIn(str(executable), self.hook_commands(executable)[0])
+        install.apply(plan)
+        executable.unlink()
+        checked = self.run_hook(self.hook_commands(executable)[0])
+        self.assertEqual(checked.returncode, 0)
+        self.assertIn('Hook Python unavailable', checked.stderr)
+        for rejected in (Path('python3'), executable):
+            with self.assertRaisesRegex(ValueError, 'stable, executable interpreter'):
+                install.build_plan(self.home, python=rejected)
+
+    def test_plan_output_is_exclusive_and_confined_to_checkout_cache(self):
+        plan = install.build_plan(self.home)
+        cache = self.root / 'cache'
+        external = self.base / 'outside'
+        external.mkdir()
+        for output in (self.root / 'plan.json', external / 'plan.json', cache / '../plan.json'):
+            with self.assertRaisesRegex(ValueError, 'under the checkout cache'):
+                install.write_plan(output, plan)
+        output = cache / 'guard-plan.json'
+        install.write_plan(output, plan)
+        self.assertEqual(json.loads(output.read_bytes()), plan)
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            install.write_plan(output, {'different': True})
+        self.assertEqual(json.loads(output.read_bytes()), plan)
+        linked = cache / 'linked'
+        linked.symlink_to(external, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            install.write_plan(linked / 'nested' / 'plan.json', plan)
+        self.assertEqual(list(external.iterdir()), [])
+
+    def test_uninstall_uses_verified_receipt_to_restore_original_or_remove_created_config(self):
+        for original in (self.original.rstrip(), None):
+            with self.subTest(original_existed=original is not None):
+                if original is None:
+                    self.config.unlink()
+                else:
+                    self.config.write_bytes(original)
+                plan = install.build_plan(self.home)
+                receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
+                self.assertEqual(install.uninstall(plan, receipt)['changed'], ['config.toml'])
+                self.assertEqual(self.config.read_bytes() if self.config.exists() else None, original)
+                self.assertEqual(install.uninstall(plan, receipt)['changed'], [])
+        self.assertEqual(self.agents.read_bytes(), self.prior_body)
+
+    def test_uninstall_preserves_surrounding_changes_and_unrelated_hooks(self):
+        before = self.original + b'\n[[hooks.PreToolUse]]\nmatcher = "Bash"\n'
+        self.config.write_bytes(before)
+        plan = install.build_plan(self.home)
+        receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
+        prefix = b'owner_secret = "fixture"\n'
+        suffix = b'\n[hooks.state."owner"]\ntrusted_hash = "new"\n'
+        self.config.write_bytes(prefix + self.config.read_bytes() + suffix)
+        (self.hooks / 'guard.py').unlink()
+        self.assertEqual(install.uninstall(plan, receipt)['changed'], ['config.toml'])
+        self.assertEqual(self.config.read_bytes(), prefix + before + b'\n' + suffix)
+        self.assertEqual((receipt.parent / 'config.toml').read_bytes(), before)
+
+    def test_uninstall_refuses_changed_ambiguous_or_nonactive_managed_markers(self):
+        plan = install.build_plan(self.home)
+        install.apply(plan)
+        original = self.config.read_bytes()
+        for modified in (original.replace(b'timeout = 10', b'timeout = 11'),
+                         original + plan['hook_fragment'].encode(),
+                         b"document = '''\n" + plan['hook_fragment'].encode() + b"'''\n",
+                         original + b'[[hooks.UserPromptSubmit.hooks]]\ntype = "command"\ncommand = "true"\n'):
+            with self.subTest(variation=len(modified)):
+                self.config.write_bytes(modified)
+                with self.assertRaises(ValueError):
+                    install.uninstall(plan)
+                self.assertEqual(self.config.read_bytes(), modified)
+
+    def test_uninstall_refuses_unrelated_receipt_and_changed_exact_backup(self):
+        plan = install.build_plan(self.home)
+        receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
+        installed = self.config.read_bytes()
+        copy = self.base / 'receipt.json'
+        copy.write_bytes(receipt.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'checkout backup directory'):
+            install.uninstall(plan, copy)
+        data = json.loads(receipt.read_text())
+        data['backup'] = str(self.base)
+        receipt.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'Receipt does not match'):
+            install.uninstall(plan, receipt)
+        receipt.write_bytes(copy.read_bytes())
+        (receipt.parent / 'config.toml').write_text('model = "unexpected"\n')
+        with self.assertRaisesRegex(ValueError, 'Backup does not match'):
+            install.uninstall(plan, receipt)
+        self.assertEqual(self.config.read_bytes(), installed)
+
+    def test_uninstall_after_upgrade_removes_the_reviewed_pair(self):
+        older = install.fragment().decode().replace('timeout = 10', 'timeout = 20')
+        initial = self.original + older.encode()
+        self.config.write_bytes(initial)
+        plan = install.build_plan(self.home, older)
+        receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
+        self.assertEqual(install.uninstall(plan, receipt)['changed'], ['config.toml'])
+        self.assertEqual(self.config.read_bytes(), self.original)
 
     def test_explicit_upgrade_preserves_surrounding_config_and_instructions(self):
         old = install.fragment().decode().replace('timeout = 10', 'timeout = 20')

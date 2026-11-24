@@ -29,6 +29,7 @@ def main():
         sessions = root / 'sessions'
         sessions.mkdir()
         config = json.loads((HERE / 'guard.json').read_text())
+        config['mode'] = dict.fromkeys(config['mode'], 'enforce')
         config.update(state_dir=str(root / 'state'), sessions_dir=str(sessions),
                       attribution_verified=True, attribution_retry_count=1)
         conf = root / 'guard.json'
@@ -86,7 +87,7 @@ def main():
         context.write_text(record('session_meta', {'id': 'context', 'source': 'cli'}))
         data = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'context', 'transcript_path': str(context)}
         total = 0
-        for index, tokens in enumerate((120000, 311000, 311000, 406000, 521000, 521000, None, 91000)):
+        for index, tokens in enumerate((120000, 181000, 181000, 230000, 233000, 233000, None, 91000)):
             with context.open('a') as out:
                 if tokens is None:
                     out.write(record('compacted', {'message': 'synthetic compaction'}))
@@ -94,7 +95,7 @@ def main():
                     total += tokens
                     out.write(usage(total, tokens))
             result = run('context-' + str(index + 1) + '-' + str(tokens), 'context_guard.py', data, 0)
-            should_speak = index in (1, 3, 4, 5)
+            should_speak = index in (1, 4, 5)
             if bool(result.stdout.strip()) != should_speak:
                 print('sequence expectation: FAIL')
                 failures += 1
