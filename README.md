@@ -51,6 +51,8 @@ python3 build.py --preview
 python3 build.py --deploy
 ```
 
+   If you already have a hand-written `~/.claude/CLAUDE.md`, the deploy refuses to replace it. Move what you want to keep into `rules/`, then run `python3 build.py --deploy --force` once; the old file is kept as a backup.
+
 5. Install the hooks in warn mode first (Part 10.5). Run `hooks/install.py` yourself, not through the agent.
 6. Run the acceptance tests in Part 10.8.
 

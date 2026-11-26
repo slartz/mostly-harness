@@ -21,7 +21,7 @@ Log of every decision: `~/.claude/hooks/state/guard.log`
 | Rule | Trigger | What the model is told |
 |---|---|---|
 | `taskoutput` | Read or Bash on a background task's `tasks/*.output` | Don't poll; wait for the notification or use Monitor |
-| `agentmodel` | Agent spawn with no `model` (fork exempt) | Set the model explicitly: sonnet for sweeps and summaries, opus for execution, fable for judgment deliverables |
+| `agentmodel` | Agent spawn with no `model` (fork exempt; an agent type whose own definition in `~/.claude/agents` or `.claude/agents` sets `model:` passes; plugin agents are not looked up) | Set the model explicitly: the cheapest model the task's logic needs |
 | `readsize` | Read of a file > `read_max_bytes` with no `limit` or `pages` (images exempt) | Use offset/limit, or grep/sed through the shell |
 | `pdf` | Read of a `.pdf` with no `pages` | Read ≤ 20 pages per call or extract text |
 | `budget` | Subagent past `budget_calls` API calls | Only Write/Edit/SendMessage/SubagentHandback remain; write the deliverable and hand back |
@@ -48,8 +48,12 @@ and the per-agent `reread` state depend on this.
 
 `install.py` writes each hook command as `[ -f PATH ] || exit 0; exec python3 PATH`
 (PATH shell-quoted), so a moved or deleted checkout allows tool calls instead of
-blocking them all. It recognises entries from earlier installs by script name and
-replaces them, creates `settings.json` if it is missing, and writes it atomically.
+blocking them all. It recognises entries from earlier installs by script name
+(`guard.py` and `context_guard.py` as whole file names, so `bash-guard.py` is left
+alone), prints every entry it replaces or removes, creates `settings.json` if it is
+missing, and writes it atomically. A backup is never overwritten: a second run in the
+same second gets a `.1` suffix. A symlinked `settings.json` is written through, so the
+link stays a link.
 
 `install.py` must be run by the owner: the auto-mode classifier blocks Claude from
 editing `~/.claude/settings.json` or writing under `~/.claude/hooks`.

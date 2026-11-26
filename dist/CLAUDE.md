@@ -215,7 +215,7 @@ How to split work between the main session and subagents, and which role each ta
 
 ### Briefs (Spawn Prompts)
 
-Subagents see NOTHING of the conversation. Every brief carries: file paths and constraints, the applicable global rules (no-install, 7-day cooldown, report-don't-fix scope discipline, **127.0.0.1-only binding for any local listener plus stop-what-you-started**), the expected deliverable format, authorization context for security-related tasks, and the context-health report instruction. A subagent does not commit, push, deploy or change permissions unless its brief says so. After an agent that may have opened a listener finishes, check `lsof -nP -iTCP -sTCP:LISTEN` and kill anything it left behind.
+Subagents see NOTHING of the conversation. Every brief carries: file paths and constraints, the applicable global rules (no-install, 7-day cooldown, report-don't-fix scope discipline, **127.0.0.1-only binding for any local listener plus stop-what-you-started**), the expected deliverable format, authorization context for security-related tasks, and the context-health report instruction. A subagent does not commit, push, deploy or change permissions unless its brief says so. After an agent that may have opened a listener finishes, check `lsof -nP -iTCP -sTCP:LISTEN` and stop only the listeners that agent reported starting (its PID and port). Anything else that looks left over is reported to the user, not killed.
 
 **Brief shape (token discipline — a subagent pays full context on every call):**
 - **Call budget:** state it (default ~150 calls; each tool's guard enforces its own count). A task that needs more was scoped too big — split it, don't resume a killed agent with a "finish what the last one started" brief.

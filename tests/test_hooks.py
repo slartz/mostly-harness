@@ -4,16 +4,20 @@ Every test copies the scripts into a fresh temp dir (load_conf reads guard.json 
 script's own directory) and runs them as subprocesses with HOME pointed at a temp home,
 so nothing touches the real ~/.claude.
 """
+import contextlib
 import glob
 import importlib.util
+import io
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
 SRC = os.path.abspath(SRC)
@@ -31,6 +35,17 @@ CONF = {
     "context_critical": 750000,
     "debug": False,
 }
+
+AGENT_MSG = ("Set `model` explicitly on every Agent spawn (house rule: the cheapest model the task's logic needs "
+             "— haiku or sonnet for sweeps and summaries, opus for execution, the strongest model for judgment "
+             "deliverables such as a plan or a design review). An agent type whose own definition sets `model:` "
+             "(in ~/.claude/agents or .claude/agents) is let through; plugin agents are not looked up, so pass "
+             "`model` for them.")
+
+
+def hook_command(hookdir, script):
+    q = shlex.quote(os.path.join(hookdir, script))
+    return f"[ -f {q} ] || exit 0; exec python3 {q}"
 
 
 class Base(unittest.TestCase):
@@ -88,7 +103,7 @@ class GuardTests(Base):
         rc, err = self.guard({"description": "x", "prompt": "y"}, tool="Agent")
         self.assertEqual(rc, 2)
         self.assertIn("[guard:agentmodel]", err)
-        self.assertIn("fable for judgment deliverables", err)
+        self.assertIn(AGENT_MSG, err)
         self.assertNotIn("user's word", err)
 
     def test_agent_with_model_allowed(self):
@@ -96,6 +111,97 @@ class GuardTests(Base):
 
     def test_agent_fork_allowed(self):
         self.assertEqual(self.guard({"description": "x", "subagent_type": "fork"}, tool="Agent")[0], 0)
+
+    def agent_def(self, base, filename, frontmatter, body="You are a helper.\n"):
+        path = os.path.join(base, ".claude", "agents", filename)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("---\n" + frontmatter + "---\n\n" + body)
+        return path
+
+    def spawn(self, subagent_type, cwd=None, **extra):
+        body = json.loads(self.payload("Agent", dict({"description": "x", "subagent_type": subagent_type}, **extra)))
+        if cwd is not None:
+            body["cwd"] = cwd
+        p = self.run_script("guard.py", json.dumps(body))
+        return p.returncode, p.stderr
+
+    def test_agent_type_with_model_in_definition_allowed(self):
+        self.agent_def(self.home, "reviewer.md", "name: reviewer\ndescription: reviews\nmodel: sonnet\n")
+        self.assertEqual(self.spawn("reviewer")[0], 0)
+
+    def test_agent_type_in_subdirectory_found(self):
+        self.agent_def(self.home, os.path.join("team", "deep", "sweeper.md"), "description: sweeps\nmodel: 'haiku'\n")
+        self.assertEqual(self.spawn("sweeper")[0], 0)  # no name: the file stem is the name
+
+    def test_agent_type_without_model_blocked(self):
+        self.agent_def(self.home, "reviewer.md", "name: reviewer\ndescription: reviews\n")
+        rc, err = self.spawn("reviewer")
+        self.assertEqual(rc, 2)
+        self.assertIn(AGENT_MSG, err)
+
+    def test_agent_type_empty_or_inherit_model_blocked(self):
+        self.agent_def(self.home, "a.md", "name: a\nmodel: inherit\n")
+        self.agent_def(self.home, "b.md", "name: b\nmodel:\n")
+        self.agent_def(self.home, "c.md", "name: c\nmodel: \"\"\n")
+        for name in ("a", "b", "c"):
+            self.assertEqual(self.spawn(name)[0], 2, name)
+
+    def test_agent_type_matched_by_frontmatter_name_not_stem(self):
+        self.agent_def(self.home, "file-stem.md", "name: real-name\nmodel: opus\n")
+        self.assertEqual(self.spawn("real-name")[0], 0)
+        self.assertEqual(self.spawn("file-stem")[0], 2)
+
+    def test_agent_type_model_after_body_marker_ignored(self):
+        path = os.path.join(self.home, ".claude", "agents", "late.md")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("---\nname: late\n---\nmodel: opus\n")
+        self.assertEqual(self.spawn("late")[0], 2)
+        with open(os.path.join(self.home, ".claude", "agents", "nofm.md"), "w") as f:
+            f.write("name: nofm\nmodel: opus\n")
+        self.assertEqual(self.spawn("nofm")[0], 2)
+
+    def test_agent_type_project_level_allowed(self):
+        project = os.path.join(self.tmp, "project")
+        self.agent_def(project, "builder.md", "name: builder\nmodel: opus\n")
+        self.assertEqual(self.spawn("builder", cwd=project)[0], 0)
+        self.assertEqual(self.spawn("builder", cwd=os.path.join(self.tmp, "elsewhere"))[0], 2)
+        self.assertEqual(self.spawn("builder")[0], 2)  # no cwd in the hook input
+
+    def test_agent_type_project_definition_wins_over_user(self):
+        project = os.path.join(self.tmp, "project")
+        self.agent_def(project, "builder.md", "name: builder\n")
+        self.agent_def(self.home, "builder.md", "name: builder\nmodel: opus\n")
+        self.assertEqual(self.spawn("builder", cwd=project)[0], 2)
+        self.assertEqual(self.spawn("builder", cwd=self.tmp)[0], 0)
+
+    def test_agent_type_builtin_and_plugin_blocked(self):
+        self.agent_def(self.home, "reviewer.md", "name: reviewer\nmodel: sonnet\n")
+        self.assertEqual(self.spawn("general-purpose")[0], 2)
+        self.assertEqual(self.spawn("Explore")[0], 2)
+        self.assertEqual(self.spawn("someplugin:reviewer")[0], 2)
+        self.assertEqual(self.spawn("general-purpose", model="opus")[0], 0)
+        self.assertEqual(self.spawn("fork")[0], 0)
+
+    def test_agent_type_lookup_capped_at_200_files(self):
+        agents = os.path.join(self.home, ".claude", "agents")
+        os.makedirs(agents)
+        for i in range(200):
+            with open(os.path.join(agents, f"a{i:03d}.md"), "w") as f:
+                f.write("---\nname: filler\n---\n")
+        self.agent_def(self.home, "zzz.md", "name: zzz\nmodel: opus\n")  # sorts after the 200 fillers
+        self.assertEqual(self.spawn("zzz")[0], 2)
+        os.remove(os.path.join(agents, "a000.md"))
+        self.assertEqual(self.spawn("zzz")[0], 0)
+
+    def test_agent_type_unreadable_definition_fails_closed(self):
+        path = self.agent_def(self.home, "reviewer.md", "name: reviewer\nmodel: sonnet\n")
+        os.chmod(path, 0)
+        try:
+            self.assertEqual(self.spawn("reviewer")[0], 2)  # lookup error: handled as not found
+        finally:
+            os.chmod(path, 0o644)
 
     def test_large_text_without_limit_blocked(self):
         path = self.make_file("big.txt", 5000)
@@ -265,6 +371,42 @@ class ContextGuardTests(Base):
     def test_malformed_stdin_fails_open(self):
         self.assertEqual(self.run_script("context_guard.py", "nope").returncode, 0)
 
+    def append(self, path, record):
+        with open(path, "a") as f:
+            f.write(json.dumps(record) + "\n")
+
+    def test_zero_usage_record_does_not_reset_critical_pause(self):
+        t = self.transcript(780000)
+        body = json.dumps({"session_id": "crit1", "transcript_path": t})
+        state = os.path.join(self.state, "context-crit1.json")
+        p = self.run_script("context_guard.py", body)
+        self.assertIn("[context-guard] PAUSE", p.stdout)
+        self.assertTrue(os.path.exists(state))
+        self.append(t, {"type": "assistant", "isApiErrorMessage": True, "message": {
+            "model": "<synthetic>", "usage": {"input_tokens": 0, "output_tokens": 0,
+                                              "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
+        p = self.run_script("context_guard.py", body)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, "")
+        self.assertTrue(os.path.exists(state))
+        # 795k is in the same 50k critical band as 780k: the existing logic stays silent.
+        self.append(t, {"type": "assistant", "message": {"usage": {
+            "input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 794000}}})
+        p = self.run_script("context_guard.py", body)
+        self.assertEqual(p.stdout, "")
+        self.assertTrue(os.path.exists(state))
+        # The next 50k band gets the FYI, never a second PAUSE.
+        self.append(t, {"type": "assistant", "message": {"usage": {"input_tokens": 805000}}})
+        p = self.run_script("context_guard.py", body)
+        self.assertIn("[context-guard] FYI: context is now ~805k", p.stdout)
+        self.assertNotIn("PAUSE", p.stdout)
+
+    def test_only_zero_usage_records_read_as_unknown(self):
+        t = os.path.join(self.tmp, "z.jsonl")
+        self.append(t, {"type": "assistant", "message": {"usage": {"input_tokens": 0}}})
+        p = self.run_script("context_guard.py", json.dumps({"session_id": "z1", "transcript_path": t}))
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+
 
 class InstallerTests(Base):
     def settings_path(self):
@@ -371,6 +513,102 @@ class InstallerTests(Base):
         self.assertFalse(mod.GUARD_RE.search("python3 /x/myguard.py"))
         self.assertTrue(mod.CTX_RE.search("python3 /x/hooks/context_guard.py"))
         self.assertFalse(mod.CTX_RE.search("python3 /x/hooks/guard.py"))
+        for other in ("python3 /x/bash-guard.py", "python3 /x/secret-guard.py", "python3 /x/my.guard.py",
+                      "guard.py.bak", "python3 /x/guard.pyc", "python3 /x/guard.py.old"):
+            self.assertFalse(mod.GUARD_RE.search(other), other)
+        for other in ("python3 /x/my-context_guard.py", "python3 /x/a.context_guard.py"):
+            self.assertFalse(mod.CTX_RE.search(other), other)
+        for ours in ("guard.py", "python3 guard.py", "[ -f '/p/guard.py' ] || exit 0; exec python3 '/p/guard.py'",
+                     "[ -f /p/guard.py ] || exit 0; exec python3 /p/guard.py", 'python3 "/p q/guard.py"'):
+            self.assertTrue(mod.GUARD_RE.search(ours), ours)
+            self.assertTrue(mod.CTX_RE.search(ours.replace("guard.py", "context_guard.py")), ours)
+
+    def test_similar_named_hooks_survive_install_and_remove(self):
+        others = ["python3 /x/bash-guard.py", "python3 /x/secret-guard.py", "python3 /x/my.guard.py",
+                  "python3 /x/myguard.py", "echo unrelated"]
+        stale_pre = ["python3 /old/path/hooks/guard.py",
+                     "[ -f '/old two/hooks/guard.py' ] || exit 0; exec python3 '/old two/hooks/guard.py'"]
+        stale_ups = ["[ -f /old/hooks/context_guard.py ] || exit 0; exec python3 /old/hooks/context_guard.py"]
+        self.seed({"hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": c} for c in others]},
+                           {"matcher": ".*", "hooks": [{"type": "command", "command": c} for c in stale_pre]}],
+            "UserPromptSubmit": [{"hooks": [{"type": "command", "command": c} for c in others + stale_ups]}],
+        }})
+        out = self.install()
+        for c in stale_pre + stale_ups:
+            self.assertIn(f"replaced: {c}\n", out)
+        self.assertEqual(out.count("replaced: "), 3)
+        s = self.settings()
+        pre, ups = self.commands(s, "PreToolUse"), self.commands(s, "UserPromptSubmit")
+        self.assertEqual(pre, others + [hook_command(self.hookdir, "guard.py")])
+        self.assertEqual(ups, others + [hook_command(self.hookdir, "context_guard.py")])
+        out = self.install()
+        self.assertEqual(out.count("replaced: "), 2)  # our own two entries, replaced in place
+        self.assertEqual(self.commands(self.settings(), "PreToolUse"), pre)
+        out = self.install("--remove")
+        self.assertEqual(out.count("removed: "), 2)
+        s = self.settings()
+        self.assertEqual(self.commands(s, "PreToolUse"), others)
+        self.assertEqual(self.commands(s, "UserPromptSubmit"), others)
+
+    def load_installer(self):
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            spec = importlib.util.spec_from_file_location("install_in_home", os.path.join(self.hookdir, "install.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        self.assertEqual(mod.SETTINGS, self.settings_path())  # never the real home
+        return mod
+
+    def test_backups_never_overwritten_in_same_second(self):
+        self.seed({"original": True})
+        mod = self.load_installer()
+        with mock.patch.dict(os.environ, {"HOME": self.home}), \
+                mock.patch.object(sys, "argv", ["install.py"]), \
+                mock.patch("time.strftime", return_value="20260101000000"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            mod.main()
+            mod.main()
+        base = self.settings_path() + ".backup.20260101000000"
+        self.assertEqual(sorted(glob.glob(self.settings_path() + ".backup.*")), [base, base + ".1"])
+        with open(base) as f:
+            self.assertEqual(json.load(f), {"original": True})
+        with open(base + ".1") as f:
+            self.assertIn("hooks", json.load(f))
+        self.assertEqual(stat.S_IMODE(os.stat(base).st_mode), 0o600)
+
+    def test_symlinked_settings_written_through(self):
+        real = os.path.join(self.home, "dotfiles", "settings.json")
+        os.makedirs(os.path.dirname(real))
+        with open(real, "w") as f:
+            json.dump({"keep": 1}, f)
+        os.chmod(real, 0o600)
+        os.makedirs(os.path.dirname(self.settings_path()))
+        os.symlink(real, self.settings_path())
+        out = self.install()
+        self.assertIn(f"{self.settings_path()} is a symlink; writing to {real}", out)
+        self.assertTrue(os.path.islink(self.settings_path()))
+        with open(real) as f:
+            s = json.load(f)
+        self.assertEqual(s["keep"], 1)
+        self.assertEqual(len(self.commands(s, "PreToolUse")), 1)
+        self.assertEqual(stat.S_IMODE(os.stat(real).st_mode), 0o600)
+        backups = glob.glob(self.settings_path() + ".backup.*")
+        self.assertEqual(len(backups), 1)
+        self.assertFalse(os.path.islink(backups[0]))
+        with open(backups[0]) as f:
+            self.assertEqual(json.load(f), {"keep": 1})
+        self.assertEqual(glob.glob(os.path.join(os.path.dirname(real), ".settings.*")), [])
+
+    def test_dangling_symlink_creates_destination(self):
+        real = os.path.join(self.home, "dotfiles", "sub", "settings.json")
+        os.makedirs(os.path.dirname(self.settings_path()))
+        os.symlink(real, self.settings_path())
+        out = self.install()
+        self.assertIn("is a symlink", out)
+        self.assertTrue(os.path.islink(self.settings_path()))
+        with open(real) as f:
+            self.assertEqual(len(self.commands(json.load(f), "PreToolUse")), 1)
+        self.assertEqual(glob.glob(self.settings_path() + ".backup.*"), [])
 
     def sh(self, command, stdin="{}"):
         return subprocess.run(["sh", "-c", command], input=stdin, capture_output=True, text=True,

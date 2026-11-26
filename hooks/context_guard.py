@@ -2,7 +2,8 @@
 """UserPromptSubmit hook — context-ceiling nudge, three tiers.
 
 Reads the last API usage record in the session transcript (context carried =
-input + cache_creation + cache_read) and injects one line into the turn.
+input + cache_creation + cache_read; records where that is 0, such as API errors and
+synthetic messages, are skipped) and injects one line into the turn.
 Thresholds come from guard.json ("context_soft", "context_hard",
 "context_critical"); the defaults below apply only if it cannot be read.
 
@@ -56,7 +57,10 @@ def last_context(transcript):
             u = json.loads(raw)["message"]["usage"]
         except Exception:
             continue
-        return (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+        total = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+        if not total:
+            continue  # API-error / synthetic records carry all-zero usage: not a real context reading
+        return total
     return None
 
 

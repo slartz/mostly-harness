@@ -138,7 +138,7 @@ One practical point first: **`~/.claude/CLAUDE.md` is a generated file.** Its so
 | `rules/host-claude.md` | Claude Code specifics: which model plays which role, tool mechanics, context ceilings (2.17) | Claude Code only |
 | `rules/local.md` | Things true only of this machine (2.17) | Claude Code only |
 
-A small script (`build.py`, Appendix F) concatenates them under a "generated — do not edit here" header. It has three modes: `--check` renders in memory, reports sizes and exits non-zero if the deployed file differs; `--preview` writes the render to `cache/preview/` so it can be read before it is live; `--deploy` takes a timestamped backup and replaces the file. That gives you version history, diffs and rollback for the most influential file in your setup — and a one-command answer to "has anyone edited the live file?".
+A small script (`build.py`, Appendix F) concatenates them under a "generated — do not edit here" header. It has three modes: `--check` renders in memory, reports sizes and exits non-zero if the deployed file differs; `--preview` writes the render to `cache/preview/` so it can be read before it is live; `--deploy` prints the diff, takes a timestamped backup that is never overwritten, and replaces the file. It refuses to replace a `CLAUDE.md` it did not generate unless you add `--force`, and it writes through a symlink rather than replacing it. That gives you version history, diffs and rollback for the most influential file in your setup — and a one-command answer to "has anyone edited the live file?".
 
 > **Lesson from the original:** for its first year the source was a single template copied into place by a shell script, and the owner repeatedly edited the live file directly. The repository copy fell behind — at one point by 121 lines, so that running the deploy script would have silently *removed* the supply-chain rule, the no-install policy and the whole agentic section. It happened twice. A generated-file header, a drift check and one sentence ("rule edits go to `rules/` only") fixed what good intentions had not. A stricter setup also makes the deployed copy read-only (Part 9).
 
@@ -704,7 +704,7 @@ Six rules, each independently set to `enforce`, `warn` (log what *would* have be
 | Rule | Blocks | Tells the model |
 |---|---|---|
 | `taskoutput` | Reading a background task's raw output transcript | Don't poll; wait for the notification |
-| `agentmodel` | Spawning a subagent without an explicit `model` | Set the model; cheapest tier the logic needs |
+| `agentmodel` | Spawning a subagent without an explicit `model`, unless the agent type's own definition sets one | Set the model; cheapest tier the logic needs |
 | `readsize` | Reading a file larger than 150 KB with no `limit` | Use offset/limit or grep |
 | `pdf` | Reading a PDF with no `pages` | ≤ 20 pages per call, or extract text |
 | `budget` | A subagent's tool calls after it has made 150 API calls (only write/hand-back tools remain) | Stop exploring; write the deliverable and hand back |
@@ -1285,6 +1285,8 @@ python3 ~/claude-harness/build.py --deploy
 ```bash
 python3 ~/claude-harness/build.py --check
 ```
+
+If you already have a hand-written `~/.claude/CLAUDE.md`, the first deploy stops and tells you so: read what it holds, move what you want to keep into `rules/`, then run it once with `--deploy --force` (the old file is kept as a backup).
 
 The last command should end with `OK: … matches the render.` From now on the deployed file is never edited by hand; a change is an edit under `rules/`, a commit, and a deploy.
 

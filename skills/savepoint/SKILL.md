@@ -7,9 +7,10 @@ description: >-
   wants a session summary before running /compact, or asks to update the
   journal/docs at the end of a work stretch. Updates JOURNAL, REQUIREMENTS,
   DESIGN, BACKLOG, TESTS, SECURITY, AGENTS, RUNBOOK (as applicable), writes a
-  reseed summary to cache/sessions/, updates persistent memory, and emits a
-  copy-paste /compact prompt. Do NOT use for a plain "commit this" request, and
-  do not run /compact yourself.
+  reseed summary to cache/sessions/, updates persistent memory, commits the doc
+  updates and pushes them to non-production remotes (unless told not to), and
+  emits a copy-paste /compact prompt. Do NOT use for a plain "commit this"
+  request, and do not run /compact yourself.
 ---
 
 # Savepoint

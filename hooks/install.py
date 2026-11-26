@@ -13,7 +13,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import sys
 import tempfile
 import time
@@ -21,9 +20,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.expanduser("~/.claude/settings.json")
 
-# "context_guard.py" contains "guard.py": the guard matcher must not be preceded by a word char.
-GUARD_RE = re.compile(r"(?<!\w)guard\.py(?!\w)")
-CTX_RE = re.compile(r"(?<!\w)context_guard\.py(?!\w)")
+# The script name only as a whole path component: "context_guard.py", "bash-guard.py" and
+# "my.guard.py" all end in "guard.py" and must not match.
+GUARD_RE = re.compile(r"(?:^|[\s/'\"])guard\.py(?![\w.])")
+CTX_RE = re.compile(r"(?:^|[\s/'\"])context_guard\.py(?![\w.])")
 
 
 def command_for(script):
@@ -35,19 +35,48 @@ GUARD = command_for(os.path.join(HERE, "guard.py"))
 CTX = command_for(os.path.join(HERE, "context_guard.py"))
 
 
-def strip(entries, pattern):
-    """Drop hooks whose command matches pattern, then entries left with no hooks."""
+def strip(entries, pattern, verb):
+    """Drop hooks whose command matches pattern (printing each), then entries left with no hooks."""
     out = []
     for e in entries:
-        kept = [h for h in e.get("hooks", []) if not pattern.search(str(h.get("command", "")))]
+        kept = []
+        for h in e.get("hooks", []):
+            if pattern.search(str(h.get("command", ""))):
+                print(f"{verb}: {h.get('command')}")
+            else:
+                kept.append(h)
         if kept:
             e["hooks"] = kept
             out.append(e)
     return out
 
 
+def backup_exclusive(src, base):
+    """Copy src to base (or base.1, base.2, ...) without ever overwriting an existing file."""
+    st = os.stat(src)
+    mode = st.st_mode & 0o7777
+    with open(src, "rb") as f:
+        data = f.read()
+    name, n = base, 0
+    while True:
+        try:
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+            break
+        except FileExistsError:
+            n += 1
+            name = f"{base}.{n}"
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(name, mode)
+    os.utime(name, (st.st_atime, st.st_mtime))
+    return name
+
+
 def write_atomic(path, obj, mode):
+    # Write through a symlink: the temp file sits beside the real file, the link stays a link.
+    path = os.path.realpath(path)
     d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
@@ -80,9 +109,10 @@ def main():
         s = {}
         mode = 0o644
     hooks = s.setdefault("hooks", {})
+    verb = "removed" if remove else "replaced"
 
     # PreToolUse: one matcher-all entry running guard.py
-    pre = strip(hooks.get("PreToolUse", []), GUARD_RE)
+    pre = strip(hooks.get("PreToolUse", []), GUARD_RE, verb)
     if not remove:
         pre.append({"matcher": ".*", "hooks": [{"type": "command", "command": GUARD, "timeout": 10}]})
     if pre:
@@ -91,7 +121,7 @@ def main():
         hooks.pop("PreToolUse", None)
 
     # UserPromptSubmit: append context_guard.py to the existing entry (or create one)
-    ups = strip(hooks.get("UserPromptSubmit", []), CTX_RE)
+    ups = strip(hooks.get("UserPromptSubmit", []), CTX_RE, verb)
     if not remove:
         if not ups:
             ups.append({"hooks": []})
@@ -103,9 +133,10 @@ def main():
     if not hooks:
         s.pop("hooks", None)
 
+    if os.path.islink(SETTINGS):
+        print(f"{SETTINGS} is a symlink; writing to {os.path.realpath(SETTINGS)}")
     if existed:
-        backup = SETTINGS + ".backup." + time.strftime("%Y%m%d%H%M%S", time.gmtime())
-        shutil.copy2(SETTINGS, backup)
+        backup = backup_exclusive(SETTINGS, SETTINGS + ".backup." + time.strftime("%Y%m%d%H%M%S", time.gmtime()))
         note = f"backup at {backup}"
     else:
         note = f"created {SETTINGS} (no backup: it did not exist)"

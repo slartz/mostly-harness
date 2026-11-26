@@ -6,7 +6,8 @@ Applies to the main session AND every subagent (hooks are global).
 
 Rules (each independently switchable in guard.json: "enforce" | "warn" | "off"):
   taskoutput  Read/Bash on a background task's .output transcript (the polling loop).
-  agentmodel  Agent spawn without an explicit `model` (house rule).
+  agentmodel  Agent spawn without an explicit `model` (house rule), unless the agent type's own
+              definition in ~/.claude/agents or <cwd>/.claude/agents sets `model:`.
   readsize    Read of a large file with no `limit` or `pages` (images exempt).
   pdf         Read of a .pdf without `pages`.
   budget      Subagent past its API-call budget — only Write/Edit/SendMessage remain.
@@ -180,12 +181,15 @@ def main():
                   "loop at full context cost. Do not poll: wait for the task notification, or use Monitor."):
             return 2
 
-    # 2. Agent spawn without an explicit model.
-    if tool == "Agent" and inp.get("subagent_type") != "fork" and not inp.get("model"):
+    # 2. Agent spawn without an explicit model (an agent type whose definition sets one passes).
+    if (tool == "Agent" and inp.get("subagent_type") != "fork" and not inp.get("model")
+            and not agent_defines_model(inp.get("subagent_type"), data.get("cwd"))):
         if decide(conf, "agentmodel", agent, tool, (inp.get("description") or "")[:80],
-                  "Set `model` explicitly on every Agent spawn (house rule: cheapest tier the task's logic "
-                  "needs — sonnet for sweeps and summaries, opus for execution, fable for judgment "
-                  "deliverables such as a plan or a design review)."):
+                  "Set `model` explicitly on every Agent spawn (house rule: the cheapest model the task's "
+                  "logic needs — haiku or sonnet for sweeps and summaries, opus for execution, the strongest "
+                  "model for judgment deliverables such as a plan or a design review). An agent type whose own "
+                  "definition sets `model:` (in ~/.claude/agents or .claude/agents) is let through; plugin "
+                  "agents are not looked up, so pass `model` for them."):
             return 2
 
     # 3/4/6. Read guards.
@@ -225,6 +229,63 @@ def main():
                       "unfinished, say exactly what remains so the main agent can re-scope it."):
                 return 2
     return 0
+
+
+AGENT_FILES_MAX = 200
+AGENT_HEAD_BYTES = 4096
+
+
+def frontmatter(head):
+    """(name, model) from a YAML frontmatter block at the top of head, or None if there is none.
+    Simple line matching on top-level keys only; no YAML library."""
+    lines = head.lstrip("﻿").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    found = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = re.match(r"(name|model):(.*)$", line)
+        if m and m.group(1) not in found:
+            value = re.sub(r"\s+#.*$", "", m.group(2)).strip().strip("'\"").strip()
+            found[m.group(1)] = value
+    return found.get("name"), found.get("model")
+
+
+def agent_defines_model(name, cwd):
+    """True if a custom agent definition named `name` sets a model other than inherit.
+    Project agents (<cwd>/.claude/agents) are searched before user agents (~/.claude/agents) and the
+    first matching definition decides. Plugin agents (plugin:name) are not resolved. Any error: False."""
+    if not isinstance(name, str) or not name or ":" in name:
+        return False
+    try:
+        dirs = []
+        if isinstance(cwd, str) and cwd:
+            dirs.append(os.path.join(cwd, ".claude", "agents"))
+        dirs.append(os.path.expanduser("~/.claude/agents"))
+        seen = 0
+        for d in dirs:
+            if not os.path.isdir(d):
+                continue
+            for root, subdirs, files in os.walk(d):
+                subdirs.sort()
+                for fn in sorted(files):
+                    if not fn.endswith(".md"):
+                        continue
+                    seen += 1
+                    if seen > AGENT_FILES_MAX:
+                        return False
+                    with open(os.path.join(root, fn), "rb") as f:
+                        head = f.read(AGENT_HEAD_BYTES).decode("utf-8", "replace")
+                    fm = frontmatter(head)
+                    if fm is None:
+                        continue
+                    fm_name, model = fm
+                    if (fm_name or fn[:-3]) == name:
+                        return bool(model) and model.lower() != "inherit"
+    except Exception:
+        return False
+    return False
 
 
 def reread_check(conf, agent, tool, path, mtime):
