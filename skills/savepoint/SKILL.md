@@ -48,9 +48,20 @@ Detect the mode from the invocation wording:
 
 ## Steps
 
-### 1. Timestamp
+### 1. Timestamp and facts
 
-Run `date -u` (never infer the time). All timestamps below are UTC.
+Run the helper beside this file (read-only; Python standard library):
+
+```
+python3 <this skill's directory>/scripts/savepoint_prep.py --project <project directory> --slug <short-kebab-slug>
+```
+
+It prints one JSON object: the UTC time and file stamp, which canonical files exist,
+the newest summary in `cache/sessions/` with its frontmatter, the next summary's file
+name, and the git facts (is it a repository, is `cache/` ignored, the remotes). Use
+these values in steps 2, 3, 5 and 7 instead of working them out again. If the helper
+cannot run, run `date -u` (never infer the time) and do those checks by hand. All
+timestamps below are UTC.
 
 ### 2. Project check
 
@@ -172,12 +183,29 @@ lost.
 
 ### 9. Chat report
 
-End with a short report: one line per doc updated (what changed), summary file
-path, flags (missing canonical files, gitignore added, not-a-repo), commit +
-push result, and memory updates made.
+End with a report in exactly this structure:
 
-Then, under **"Review before compacting"**, print the summary's `open-threads`
-and its next-steps list verbatim — the compact summary and the next session
-are built from these, and the file is only useful if it is read before it is
-used. One line: "correct anything wrong now, then paste the prompt below."
-Then the compact prompt block, last.
+```
+**Docs updated**
+- <file>: <what changed>            (one line per file; "none" if none)
+
+**Summary file:** <path>
+**Commit and push:** <commit id and message, and where it was pushed; or why not>
+**Memory:** <what was saved or updated; or "nothing">
+**Flags:** <missing canonical files, gitignore added, not a repository; or "none">
+
+## Review before compacting
+
+**Open threads:** <the summary's open-threads, verbatim>
+
+**Next steps**
+<the summary's next-steps list, verbatim>
+
+Correct anything wrong now, then paste the prompt below.
+
+<the compact prompt block: last, and omitted in "without compacting" mode>
+```
+
+The open threads and next steps are printed verbatim because the compact summary and
+the next session are built from them, and the file is only useful if it is read
+before it is used.

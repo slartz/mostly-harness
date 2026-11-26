@@ -32,6 +32,7 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 | `tests/` | Tests for the hooks and the installer: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
 | `skills/savepoint/` | Doc sync plus a resumable session summary | Part 5 |
+| `skills/agentcomms/` | Two agents (for example Claude Code and Codex) work one question over a shared folder until they agree or report what they disagree on | Part 5.6 |
 | `templates/` | The eight standard project files | Part 3 |
 | `cloud/setup.sh` | Loads the rules in a Claude Code cloud environment | below |
 | `codex/` | The Codex half: its renderer, host rules, model mapping, guard hooks and tests. Start with [`codex/README.md`](codex/README.md) | 1.5, 10.11 |

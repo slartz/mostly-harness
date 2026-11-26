@@ -29,6 +29,17 @@ python3 codex/harness.py rollback --receipt cache/review.json.receipt.json
 
 Apply rechecks source and target hashes. Rollback restores each target that still matches its installed state and skips targets already restored. If a target has changed, it reports the path and exits unsuccessfully after restoring the other eligible targets. Review the changed file before retrying with the same receipt. Keep the plan and receipt private. For a full preview, omit `--instructions-only`, `--rendered-out`, and `--diff-out`, and choose a fresh plan filename. Review the model and effort, agent enablement, three-worker limit, three role files, and savepoint link before applying. `codex/harness.py status --home "$trial_home"` checks the full installation.
 
+## Enable agentcomms in Codex
+
+Link the Codex wrapper from the Git repository root. Check that there is no existing entry at `~/.agents/skills/agentcomms` before running these commands.
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$(pwd -P)/codex/skills/agentcomms" "$HOME/.agents/skills/agentcomms"
+```
+
+Open a fresh Codex chat and check that `$agentcomms` appears in the skill picker. Keep the checkout available so the wrapper can verify and load the protocol and helper from the repository root.
+
 ## Files and host requirements
 
 | Files under this directory | Purpose |
@@ -36,6 +47,7 @@ Apply rechecks source and target hashes. Rollback restores each target that stil
 | `harness.py`, `rules.md`, `check_shared_sources.py` | Render instructions, record Git provenance, verify reviewed shared inputs, and manage scoped installations. |
 | `model_contract.py`, `config.fragment.toml`, `agents/*.toml` | Define the model IDs, reasoning effort, worker limit and role instructions. Verify your client and account support the selected models. |
 | `skills/savepoint/` | Codex adaptation of the repository's savepoint workflow. A full plan links to this checkout. |
+| `skills/agentcomms/` | Codex adaptation of the repository's local agent collaboration protocol. Use the separate link above to enable it. |
 | `hooks/` | Guard policy, instruction appendix, event handlers, caller attribution, installer, and verification. See the [guard guide](hooks/README.md) for coverage, hook trust, backup and recovery. |
 | `init_project.py` | Preview a new project from the repository templates. Review the printed apply command before creating the files. |
 | `verify_runtime.py` | Inspect a compatible Codex app server. Run with `--help` to select a binary and checks. |

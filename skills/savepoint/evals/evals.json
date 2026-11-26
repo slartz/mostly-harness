@@ -1,0 +1,53 @@
+{
+  "skill_name": "savepoint",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/savepoint",
+      "expected_output": "Project docs updated where the session changed them, a summary file under cache/sessions/, a docs commit pushed to non-production remotes, and a report ending with a compact prompt.",
+      "files": [],
+      "expectations": [
+        "Runs scripts/savepoint_prep.py (or `date -u`) before writing any timestamp",
+        "Writes cache/sessions/YYYY-MM-DD-HHMM-<slug>.md with frontmatter (date, project, anchor, previous, chain, open-threads) and a final 'Confirm before acting' section",
+        "Updates only the docs whose content changed in the window, and adds dated JOURNAL.md entries",
+        "Stages only the updated docs, never cache/, and commits as 'docs: savepoint YYYY-MM-DD <slug>'",
+        "Ends with the report structure of step 9 and the compact prompt containing the 'post-savepoint <filename>' line",
+        "Does not claim to have run /compact"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "wrap up without compacting, and don't push",
+      "expected_output": "Docs and summary written and committed locally; no push; no compact prompt.",
+      "files": [],
+      "expectations": [
+        "Commits the doc updates but does not push, and says the push was skipped on request",
+        "Does not print a compact prompt",
+        "Lists the new summary in its own `chain` so the next savepoint's compact prompt covers it",
+        "Says so and recommends compacting if the context is above the soft ceiling"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "/savepoint (run in a folder that has no JOURNAL.md)",
+      "expected_output": "The skill stops and asks what to do instead of inventing a project structure.",
+      "files": [],
+      "expectations": [
+        "Detects that the working directory is not a project (no JOURNAL.md)",
+        "Stops before writing anything and offers: abort, a summary-only file in the session scratchpad, or proceed here",
+        "Does not create the missing canonical files"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "/savepoint in a repository whose main branch deploys to production on push",
+      "expected_output": "Docs committed, push held, and the reason stated.",
+      "files": [],
+      "expectations": [
+        "Checks what a push triggers before the first push in the repository",
+        "Commits only, and reports that the push was held because it would deploy production",
+        "Never force-pushes"
+      ]
+    }
+  ]
+}

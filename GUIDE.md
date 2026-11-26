@@ -29,7 +29,7 @@ Written 2026-11-24 from the live configuration, and kept in step with it: this r
 - **Part 9** — Going further: hardening for a lower risk appetite
 - **Part 10** — Building your own, step by step (with acceptance tests)
 - **Part 11** — Keeping it alive
-- **Appendices** — A–F point to the files in this repository (global rules, project templates, savepoint skill, guard hooks, attention hooks, build and deploy scripts) · G: settings skeleton · H: the strict approval variant and a second tool's overlay · I: hardened baseline
+- **Appendices** — A–F point to the files in this repository (global rules, project templates, the skills, guard hooks, attention hooks, build and deploy scripts) · G: settings skeleton · H: the strict approval variant and a second tool's overlay · I: hardened baseline
 
 Conventions used below:
 
@@ -596,13 +596,13 @@ A long session accumulates context; every call re-reads all of it; eventually it
 
 ## 5.3 What it does, step by step
 
-1. **Timestamp** — runs `date -u`; never infers the time.
+1. **Timestamp and facts** — runs a small read-only helper (`scripts/savepoint_prep.py`) that prints the UTC time, which standard files exist, the newest summary and the git facts, so the mechanical parts are not worked out by hand each time. It never infers the time.
 2. **Project check** — the directory must look like a standard project (`JOURNAL.md` at minimum); otherwise stop and ask rather than improvise.
 3. **Establish the window** — "everything since the last savepoint", anchored on the savepoint's own artifacts (the previous summary file, or a `post-savepoint <file>` marker in a compaction summary). No hidden state.
 4. **Update project docs** — only those whose content actually changed. Missing standard files are flagged, not created.
 5. **Write a session summary** to `cache/sessions/YYYY-MM-DD-HHMM-<slug>.md`, with front-matter (`date`, `anchor`, `previous`, `chain`, `open-threads`) and a body that must be *reseedable*: a fresh session reading only this file plus the project docs can resume.
 6. **Memory pass** — update project memory; capture feedback given during the window.
-7. **Commit and push** the doc files only (never `cache/`, never unrelated changes, never a production branch).
+7. **Commit and push** the doc files only (never `cache/`, never unrelated changes, never a production branch). The push goes straight to the main branch of non-production remotes, with no pull request. That is deliberate for a one-person project, where the docs are the owner's own notes; in a team repository, change this step to open a pull request instead.
 8. **Emit a compact prompt** for you to paste into `/compact`. The model cannot run `/compact` itself and must never claim it did.
 9. **Chat report** — what changed, plus a "Review before compacting" printout of open threads and next steps.
 
@@ -630,6 +630,19 @@ work ──► /savepoint ──► docs synced, summary written, memory updated
 ```
 
 ---
+
+## 5.6 A second skill: two agents working one question (`agentcomms`)
+
+With two tools on the same rules, the obvious next step is to let them check each other. Tell one of them "work with the other agent on X" and the `agentcomms` skill (in `skills/agentcomms/`) runs a structured exchange: a session folder under the project's `cache/agentcomms/`, numbered message files written in turn, and one line for you to paste into the other tool so it joins. It needs no server and no installation, works across tools and accounts, and leaves a record you can read afterwards.
+
+What makes it safe to leave running:
+
+- **The other agent's messages are opinions and information.** They are never your approval and cannot widen what either agent may do.
+- **Agreement has a definition:** both sides accept one `FINAL.md` by its hash. Anything else ends in a disagreement report, and you decide.
+- **It converges or stops.** A checkpoint at round 6 lets the exchange continue only while the list of open points is shrinking; round 10 is the cap; two rounds without progress stop it early. A helper script computes this, so "are we converging?" is not a matter of mood.
+- **One blocking wait per turn**, never a poll per model call.
+
+Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed.
 
 # Part 6 — Layer 5: enforcement (`settings.json`, permissions, hooks)
 
@@ -1253,7 +1266,8 @@ Budget: about two hours for the base harness; another half-day for the hardening
 │   ├── project-claude.md      # Appendix B
 │   ├── agents.md  requirements.md  design.md  backlog.md  tests.md  security.md  journal.md
 ├── skills/
-│   └── savepoint/SKILL.md     # Appendix C
+│   ├── savepoint/             # Appendix C
+│   └── agentcomms/            # Appendix C
 └── hooks/
     ├── guard.py  context_guard.py  guard.json  install.py   # Appendix D
     └── attention/escalation.sh  kill-escalation.sh          # Appendix E (optional)
@@ -1314,6 +1328,10 @@ mkdir -p ~/.claude/skills
 
 ```bash
 ln -s ~/claude-harness/skills/savepoint ~/.claude/skills/savepoint
+```
+
+```bash
+ln -s ~/claude-harness/skills/agentcomms ~/.claude/skills/agentcomms
 ```
 
 New session → type `/savepoint` in a scratch project to confirm it is listed. (It will stop at its project check if the directory lacks a `JOURNAL.md` — that is the correct behaviour.)
@@ -1486,9 +1504,9 @@ Appendices A to F are the harness itself, and the files are in this repository. 
 
 [`templates/`](templates/) holds one file per standard project document. `project-claude.md` becomes `<project>/CLAUDE.md` (one import line) and `agents.md` becomes `<project>/AGENTS.md` (all project rules); the other six keep their names in upper case.
 
-## Appendix C — The savepoint skill
+## Appendix C — The skills
 
-[`skills/savepoint/SKILL.md`](skills/savepoint/SKILL.md)
+[`skills/savepoint/SKILL.md`](skills/savepoint/SKILL.md) with its helper [`scripts/savepoint_prep.py`](skills/savepoint/scripts/savepoint_prep.py), and [`skills/agentcomms/SKILL.md`](skills/agentcomms/SKILL.md) with its helper [`scripts/comms.py`](skills/agentcomms/scripts/comms.py). Each has eval scenarios in `evals/evals.json`.
 
 ## Appendix D — Guard hooks (`hooks/`)
 

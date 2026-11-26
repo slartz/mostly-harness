@@ -8,13 +8,15 @@ For “without compacting,” use the Codex soft ceiling of 300,000 input tokens
 
 ## Scope and continuity (steps 1–5)
 
-Use the actual UTC clock. Work at the explicitly targeted project root. Keep the original JOURNAL prerequisite; when it is absent, explain the missing prerequisite and ask for a summary-only destination or initialization choice. Do not invent canonical documents. An explicit summary-only request can proceed within its scope.
+Run the verified `savepoint_prep.py` beside the shared workflow as directed in step 1, passing the absolute project root and kebab-case slug. Use its UTC timestamp, summary filename and project facts. Before running it, verify any existing `cache/`, `cache/sessions/` and candidate summary files resolve inside the targeted project. The helper reads the newest summary in full. If it exceeds the read-size limit, or if the helper cannot run safely or fails, use the step 1 `date -u` and manual checks with a bounded frontmatter read. Verify the project and path of any summary used as an anchor from the summary itself because the helper does not return its `project` field.
+
+Keep the original JOURNAL prerequisite. When it is absent, explain the missing prerequisite and ask for a summary-only destination or initialization choice. Do not invent canonical documents. An explicit summary-only request can proceed within its scope.
 
 For a Codex-only project the canonical documents are AGENTS, REQUIREMENTS, DESIGN, BACKLOG, TESTS, SECURITY and JOURNAL. CLAUDE.md is optional: do not flag its absence, create it, or count it as an incomplete Codex savepoint.
 
-Capture Git status and existing file changes before doc updates. Update only already-existing, authorized, non-Claude documents whose meaning changed in the visible work window. **Never update CLAUDE.md, a .claude directory, the original skill or the original harness templates**, even though the source workflow lists them. Report relevant proposed Claude changes instead. Keep JOURNAL/BACKLOG in the main agent. Respect active file ownership; wait for a writer or skip and report that document.
+Capture complete Git status and existing file changes before doc updates because the helper reports at most 20 status entries. Update only already-existing, authorized, non-Claude documents whose meaning changed in the visible work window. **Never update CLAUDE.md, a .claude directory, the original skill or the original harness templates**, even though the source workflow lists them. Report relevant proposed Claude changes instead. Keep JOURNAL/BACKLOG in the main agent. Respect active file ownership; wait for a writer or skip and report that document.
 
-Retain the original summary path, anchor, previous, chain and open-threads fields and all three modes. Do not use a summary from another project as an anchor. Select the newest relevant anchor by its timestamp and verify its project/path. If context does not establish that compaction occurred, preserve the chain rather than declaring it reset. Do not claim unavailable pre-compaction context was recovered. Use a unique suffix if a timestamp/slug path already exists; never overwrite a prior summary.
+Retain the original summary path, anchor, previous, chain and open-threads fields and all three modes. Select the newest relevant anchor by its timestamp and verify it belongs to this project. If context does not establish that compaction occurred, preserve the chain rather than declaring it reset. Do not claim unavailable pre-compaction context was recovered. Resolve the summary destination within the project before writing, and use a unique suffix if the timestamp/slug path already exists.
 
 Keep summary body concise but sufficient to resume: current task, accepted constraints, decisions/rationale, touched files, pending work, verification results and uncertainties. Write no credentials, session keys, private identity details, uploads or raw transcript excerpts. This workflow creates a new distilled summary; it never imports old chat logs.
 
@@ -32,7 +34,7 @@ An explicit savepoint invocation preserves the source workflow's intended docs-o
 
 Stage only this savepoint's authorized non-Claude doc changes and any ignore changes. Never run `git add -A`. If a changed document already contained user/other-agent work, do not stage the whole file: isolate only the savepoint hunks if unambiguous, otherwise leave the commit pending and explain the overlap. If unrelated changes are already staged, do not sweep them into a commit or unstage the user's work. Leave the savepoint uncommitted if it cannot be committed independently. Skip the commit when no eligible changes exist.
 
-Before committing, inspect the staged diff, actual repository root and branch. Before each push inspect the effective push URL/refspec and deployment mapping, without printing credentials. Only push approved non-production targets. Do not infer safety from a branch named main; skip unknown or production targets pending specific authorization. Do not force-push, create new remote relationships or repair credentials. Report partial push failures separately. A failed commit is not a reason to push stale HEAD.
+Before committing, inspect the staged diff, actual repository root and branch. If the Git top level differs from the targeted project root, report it and skip this step. Before each push inspect the effective push URL/refspec and deployment mapping, without printing credentials. Only push approved non-production targets. Do not infer safety from a branch named main; skip unknown or production targets pending specific authorization. Do not force-push, create new remote relationships or repair credentials. Report partial push failures separately. A failed commit is not a reason to push stale HEAD.
 
 ## Resume / compact prompt (replacement step 8)
 
@@ -42,4 +44,6 @@ The block must preserve the original `post-savepoint <filename(s)>` marker and l
 
 ## Final report (step 9)
 
-Report docs changed, summary path, missing/overlapping/ignored-file flags, memory outcome, validation and exact commit/push status. “Local only,” “commit pending,” and “one remote failed” are distinct states. Never claim discovery, import, compaction, commit, push or global memory update without evidence. Print the resume/compact block last when the mode calls for one.
+Use the fixed structure in shared step 9, including the summary's open threads and next steps verbatim. Include validation and any missing, overlapping or exposed local files under **Flags**. In **Commit and push**, distinguish a local-only checkpoint, a pending commit and a partial push. Never claim discovery, import, compaction, commit, push or global memory update without evidence.
+
+Use the review heading `## Review before resuming` for a fresh-chat prompt or “without compacting.” For a fresh-chat prompt, tell the user to paste it into a new chat. When the mode calls for a supported compact prompt, keep the shared review heading and name the available compact control. Print the resume or compact block last. For “without compacting,” omit both the block and the instruction to paste it.

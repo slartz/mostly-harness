@@ -39,9 +39,17 @@ class PublicModelContractTests(unittest.TestCase):
         self.assertEqual(parsed["model_reasoning_effort"], model_contract.DEFAULT_REASONING_EFFORT)
         self.assertEqual(parsed["agents"], {"enabled": True, "max_concurrent_threads_per_session": 3})
 
-    def test_savepoint_adapter_pins_the_shared_workflow_in_the_public_layout(self):
-        source_pin = CODEX_ROOT / "skills/savepoint/references/source.sha256"
-        digest, filename = source_pin.read_text().strip().split("  ", 1)
-        source = CODEX_ROOT.parent / filename
-        self.assertEqual(source, harness.ORIGINAL_SAVEPOINT)
-        self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), digest)
+    def test_adapters_pin_all_shared_skill_sources_in_the_public_layout(self):
+        self.assertEqual(harness.ORIGINAL_SAVEPOINT, CODEX_ROOT.parent / "skills/savepoint/SKILL.md")
+        for name, script in (("savepoint", "savepoint_prep.py"), ("agentcomms", "comms.py")):
+            with self.subTest(skill=name):
+                skill = Path("skills") / name
+                self.assertTrue((CODEX_ROOT / skill / "SKILL.md").is_file())
+                source_pin = CODEX_ROOT / skill / "references/source.sha256"
+                entries = [line.split("  ", 1) for line in source_pin.read_text().splitlines()]
+                self.assertEqual([Path(filename) for _, filename in entries], [
+                    skill / "SKILL.md", skill / "scripts" / script, skill / "evals/evals.json",
+                ])
+                for digest, filename in entries:
+                    source = CODEX_ROOT.parent / filename
+                    self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), digest)

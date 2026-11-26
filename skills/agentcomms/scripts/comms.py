@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Helper for the agentcomms folder protocol (see ../SKILL.md). Stdlib only, Python 3.9.
+
+Subcommands: init, post, final, accept, disagree, wait, status. Run with --help for usage.
+Exit codes: 0 success, 2 usage or validation error, 3 wait timed out.
+"""
+import argparse
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+AGENT_RE = re.compile(r"^[a-z0-9-]+$")
+MODE_RE = re.compile(r"^[a-z-]+$")
+MSG_RE = re.compile(r"^(\d{3,})-([a-z0-9-]+)\.md$")
+STATUSES = ("propose", "counter", "accept", "final", "stop")
+MAX_BODY_LINES = 60
+LOCK_NAME = ".lock"
+LONG_TIMEOUT_MODES = ("review", "adversarial-analysis", "diagnosis", "shared-work")
+LONG_TIMEOUT_MIN = 120
+BLIND_MODES = ("diagnosis",)
+
+_umask = os.umask(0)
+os.umask(_umask)
+FILE_MODE = 0o666 & ~_umask
+
+
+class CommsError(Exception):
+    pass
+
+
+class Message:
+    def __init__(self, num, agent, path):
+        self.num = num
+        self.agent = agent
+        self.path = path
+        self._meta = None
+
+    @property
+    def meta(self):
+        if self._meta is None:
+            with open(self.path, encoding="utf-8") as f:
+                self._meta = parse_front_matter(f.read())[0]
+        return self._meta
+
+    @property
+    def open_count(self):
+        try:
+            return int(self.meta.get("open", ""))
+        except ValueError:
+            return None
+
+
+def check_agent(name):
+    if not name or not AGENT_RE.match(name):
+        raise CommsError("invalid agent name %r: use lowercase letters, digits and hyphens" % name)
+    return name
+
+
+def parse_front_matter(text):
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    meta = {}
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return meta, "\n".join(lines[i + 1:])
+        key, sep, value = lines[i].partition(":")
+        if sep:
+            meta[key.strip()] = value.strip()
+    return {}, text
+
+
+def front_matter(pairs, body):
+    head = "".join("%s: %s\n" % (k, v) for k, v in pairs)
+    if body and not body.endswith("\n"):
+        body += "\n"
+    return "---\n" + head + "---\n" + body
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _temp_with(dirpath, data):
+    fd, tmp = tempfile.mkstemp(dir=dirpath, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, FILE_MODE)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return tmp
+
+
+def write_replace(path, data):
+    """Atomically create or replace path (temp file in the same directory, then rename)."""
+    tmp = _temp_with(os.path.dirname(path), data)
+    try:
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def write_new(path, data):
+    """Atomically create path; raises FileExistsError and leaves it untouched if it exists."""
+    tmp = _temp_with(os.path.dirname(path), data)
+    try:
+        os.link(tmp, path)
+    finally:
+        os.unlink(tmp)
+
+
+class _SessionLock:
+    """Exclusive lock on SESSION/.lock, serialising read-check-write sequences."""
+
+    def __init__(self, session):
+        self.path = os.path.join(session, LOCK_NAME)
+        self.fd = None
+
+    def __enter__(self):
+        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, FILE_MODE)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+def check_session(session):
+    if not session or not os.path.isdir(session):
+        raise CommsError("session %r is not a directory" % session)
+    session = os.path.realpath(session)
+    if not os.path.isfile(os.path.join(session, "BRIEF.md")):
+        raise CommsError("session %s has no BRIEF.md" % session)
+    return session
+
+
+def read_brief(session):
+    with open(os.path.join(session, "BRIEF.md"), encoding="utf-8") as f:
+        meta, _ = parse_front_matter(f.read())
+    brief = {"initiator": meta.get("initiator", ""), "mode": meta.get("mode", "")}
+    for key, default in (("checkpoint", 6), ("cap", 10), ("timeout_min", 30)):
+        raw = meta.get(key, str(default))
+        try:
+            brief[key] = int(raw)
+        except ValueError:
+            raise CommsError("BRIEF.md: %s is not a number: %r" % (key, raw))
+    blind = meta.get("blind", "false").lower()
+    if blind not in ("true", "false"):
+        raise CommsError("BRIEF.md: blind must be true or false, not %r" % blind)
+    brief["blind"] = blind == "true"
+    return brief
+
+
+def list_messages(session):
+    msgs = []
+    for name in os.listdir(session):
+        m = MSG_RE.match(name)
+        if m:
+            msgs.append(Message(int(m.group(1)), m.group(2), os.path.join(session, name)))
+    msgs.sort(key=lambda m: m.num)
+    return msgs
+
+
+def slugify(topic):
+    slug = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")
+    return slug[:40].strip("-")
+
+
+# ---------------------------------------------------------------- status and verdict
+
+def compute_status(session):
+    brief = read_brief(session)
+    msgs = list_messages(session)
+    n = msgs[-1].num if msgs else 0
+    current_round = (n + 1) // 2
+    open_by_round = {}
+    for m in msgs:
+        open_by_round[(m.num + 1) // 2] = m.open_count
+
+    final_path = os.path.join(session, "FINAL.md")
+    final_sha = sha256_file(final_path) if os.path.isfile(final_path) else None
+    accepts = {}
+    for name in sorted(os.listdir(session)):
+        if name.startswith("ACCEPT-") and AGENT_RE.match(name[len("ACCEPT-"):]):
+            with open(os.path.join(session, name), encoding="utf-8") as f:
+                sha = f.read().strip()
+            accepts[name[len("ACCEPT-"):]] = {"sha256": sha, "matches": final_sha is not None and sha == final_sha}
+
+    posters = sorted({m.agent for m in msgs})
+    last_complete = n // 2
+
+    def op(r):
+        return open_by_round.get(r)
+
+    verdict = "continue"
+    if len(posters) >= 2 and final_sha and all(accepts.get(a, {}).get("matches") for a in posters):
+        verdict = "agreed"
+    elif last_complete >= brief["cap"]:
+        verdict = "cap"
+    elif last_complete >= 3 and None not in (op(last_complete), op(last_complete - 1), op(last_complete - 2)) \
+            and op(last_complete) >= op(last_complete - 1) >= op(last_complete - 2):
+        verdict = "stall"
+    elif last_complete >= brief["checkpoint"] and last_complete >= 3 \
+            and None not in (op(last_complete), op(last_complete - 2)) \
+            and op(last_complete) >= op(last_complete - 2):
+        verdict = "checkpoint-stop"
+
+    return {
+        "messages": len(msgs),
+        "round": current_round,
+        "open_per_round": {str(r): open_by_round[r] for r in sorted(open_by_round)},
+        "final": {"exists": final_sha is not None, "sha256": final_sha},
+        "accepts": accepts,
+        "posters": posters,
+        "verdict": verdict,
+    }
+
+
+# ---------------------------------------------------------------- commands
+
+def init_session(project, topic, agent, mode, body, timeout_min=None, checkpoint=6, cap=10, blind=None, warn=None):
+    check_agent(agent)
+    if not MODE_RE.match(mode or ""):
+        raise CommsError("invalid mode %r: use lowercase letters and hyphens" % mode)
+    if timeout_min is None:
+        timeout_min = LONG_TIMEOUT_MIN if mode in LONG_TIMEOUT_MODES else 30
+    if blind is None:
+        blind = mode in BLIND_MODES
+    for name, value in (("timeout-min", timeout_min), ("checkpoint", checkpoint), ("cap", cap)):
+        if value < 1:
+            raise CommsError("--%s must be at least 1" % name)
+    if not os.path.isdir(project):
+        raise CommsError("project %r is not a directory" % project)
+    slug = slugify(topic or "")
+    if not slug:
+        raise CommsError("topic %r gives an empty slug" % topic)
+    project = os.path.realpath(project)
+    parent = os.path.join(project, "cache", "agentcomms")
+    os.makedirs(parent, exist_ok=True)
+    base = "%s-%s" % (datetime.date.today().isoformat(), slug)
+    suffix = 1
+    while True:
+        path = os.path.join(parent, base if suffix == 1 else "%s-%d" % (base, suffix))
+        try:
+            os.mkdir(path)
+            break
+        except FileExistsError:
+            suffix += 1
+    created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    write_replace(os.path.join(path, "BRIEF.md"), front_matter([
+        ("mode", mode), ("initiator", agent), ("created", created), ("checkpoint", checkpoint),
+        ("cap", cap), ("timeout_min", timeout_min), ("blind", "true" if blind else "false"),
+    ], body))
+    _git_warning(project, path, warn or (lambda line: print(line, file=sys.stderr)))
+    return path
+
+
+def _git_warning(project, path, warn):
+    try:
+        r = subprocess.run(["git", "-C", project, "rev-parse", "--is-inside-work-tree"],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or r.stdout.strip() != "true":
+            return
+        r = subprocess.run(["git", "-C", project, "check-ignore", "-q", path], capture_output=True)
+    except OSError:
+        return
+    if r.returncode == 1:
+        warn("comms: warning: %s is not git-ignored (add cache/* to .gitignore)" % path)
+
+
+def _check_turn(brief, msgs, agent):
+    # Without blind, only the initiator may open; with blind, either side may post its first
+    # message before the other has posted. After that, sides alternate.
+    if not msgs:
+        if not brief["blind"] and agent != brief["initiator"]:
+            raise CommsError("the initiator (%s) posts the first message" % brief["initiator"])
+        return
+    if msgs[-1].agent == agent:
+        raise CommsError("not your turn: the latest message (%s) is yours" % os.path.basename(msgs[-1].path))
+
+
+def _post_locked(session, agent, status, open_count, body, check_turn=True):
+    """Post one message; the caller holds the session lock."""
+    brief = read_brief(session)
+    msgs = list_messages(session)
+    if check_turn:
+        _check_turn(brief, msgs, agent)
+    if status in ("propose", "counter") and compute_status(session)["verdict"] == "cap":
+        raise CommsError("round cap reached: only final, accept or stop may be posted")
+    num = msgs[-1].num + 1 if msgs else 1
+    path = os.path.join(session, "%03d-%s.md" % (num, agent))
+    content = front_matter([("from", agent), ("round", (num + 1) // 2), ("status", status),
+                            ("open", open_count)], body)
+    try:
+        write_new(path, content)
+    except FileExistsError:
+        raise CommsError("message number %03d was taken by another writer; retry" % num)
+    return path
+
+
+def _check_body(body):
+    if len(body.splitlines()) > MAX_BODY_LINES:
+        raise CommsError("message body has %d lines; the limit is %d" % (len(body.splitlines()), MAX_BODY_LINES))
+
+
+def _check_open(open_count):
+    if open_count < 0:
+        raise CommsError("--open must be 0 or more")
+
+
+def post(session, agent, status, open_count, body):
+    session = check_session(session)
+    check_agent(agent)
+    if status not in STATUSES:
+        raise CommsError("invalid status %r" % status)
+    _check_open(open_count)
+    _check_body(body)
+    with _SessionLock(session):
+        return _post_locked(session, agent, status, open_count, body)
+
+
+def final(session, agent, text):
+    session = check_session(session)
+    check_agent(agent)
+    if not text.strip():
+        raise CommsError("FINAL.md text on stdin is empty")
+    with _SessionLock(session):
+        _check_turn(read_brief(session), list_messages(session), agent)
+        final_path = os.path.join(session, "FINAL.md")
+        write_replace(final_path, text)
+        sha = sha256_file(final_path)
+        # Writing FINAL.md is the author's acceptance of it.
+        write_replace(os.path.join(session, "ACCEPT-%s" % agent), sha + "\n")
+        return _post_locked(session, agent, "final", 0, "Proposed conclusion: FINAL.md sha256 %s\n" % sha)
+
+
+def accept(session, agent):
+    session = check_session(session)
+    check_agent(agent)
+    with _SessionLock(session):
+        final_path = os.path.join(session, "FINAL.md")
+        if not os.path.isfile(final_path):
+            raise CommsError("there is no FINAL.md to accept")
+        _check_turn(read_brief(session), list_messages(session), agent)
+        sha = sha256_file(final_path)
+        write_replace(os.path.join(session, "ACCEPT-%s" % agent), sha + "\n")
+        return _post_locked(session, agent, "accept", 0, "Accepted FINAL.md sha256 %s\n" % sha)
+
+
+def disagree(session, agent, text, open_count):
+    session = check_session(session)
+    check_agent(agent)
+    _check_open(open_count)
+    if not text.strip():
+        raise CommsError("disagreement text on stdin is empty")
+    with _SessionLock(session):
+        name = "DISAGREEMENT-%s.md" % agent
+        path = os.path.join(session, name)
+        write_replace(path, text)
+        return _post_locked(session, agent, "stop", open_count,
+                            "Stopping: see %s sha256 %s\n" % (name, sha256_file(path)), check_turn=False)
+
+
+def check_attention(session, agent):
+    if compute_status(session)["verdict"] == "agreed":
+        return "agreed"
+    msgs = list_messages(session)
+    if msgs and msgs[-1].agent != agent:
+        return "message: %s" % msgs[-1].path
+    return None
+
+
+def wait(session, agent, timeout=None, interval=2.0):
+    """Return 'agreed' or 'message: <path>', or None on timeout."""
+    session = check_session(session)
+    check_agent(agent)
+    if timeout is None:
+        timeout = read_brief(session)["timeout_min"] * 60
+    if timeout < 0:
+        raise CommsError("--timeout must be 0 or more")
+    deadline = time.monotonic() + timeout
+    while True:
+        found = check_attention(session, agent)
+        if found:
+            return found
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        time.sleep(min(interval, remaining))
+
+
+def status(session):
+    return compute_status(check_session(session))
+
+
+def format_status(st):
+    lines = ["messages: %d" % st["messages"], "round: %d" % st["round"]]
+    lines.append("open per round: " + (" ".join("%s=%s" % kv for kv in st["open_per_round"].items()) or "none"))
+    lines.append("final: " + ("yes sha256 %s" % st["final"]["sha256"] if st["final"]["exists"] else "no"))
+    if st["accepts"]:
+        lines.append("accepted: " + ", ".join(
+            "%s (%s)" % (a, "matches" if v["matches"] else "does not match FINAL.md")
+            for a, v in st["accepts"].items()))
+    else:
+        lines.append("accepted: none")
+    lines.append("verdict: %s" % st["verdict"])
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- CLI
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        print("comms: error: %s" % message, file=sys.stderr)
+        sys.exit(2)
+
+
+def build_parser():
+    p = _Parser(prog="comms.py", description="agentcomms session helper")
+    sub = p.add_subparsers(dest="cmd", parser_class=_Parser)
+    sub.required = True
+
+    s = sub.add_parser("init", help="create a session folder and BRIEF.md (body on stdin)")
+    s.add_argument("--project", required=True)
+    s.add_argument("--topic", required=True)
+    s.add_argument("--agent", required=True)
+    s.add_argument("--mode", required=True)
+    s.add_argument("--timeout-min", type=int, default=None,
+                   help="default 120 for review, adversarial-analysis, diagnosis, shared-work; else 30")
+    s.add_argument("--checkpoint", type=int, default=6)
+    s.add_argument("--cap", type=int, default=10)
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--blind", dest="blind", action="store_true", default=None,
+                   help="either side may open (default for mode diagnosis)")
+    g.add_argument("--no-blind", dest="blind", action="store_false")
+
+    s = sub.add_parser("post", help="post a message (body on stdin)")
+    s.add_argument("session")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--status", required=True, choices=STATUSES)
+    s.add_argument("--open", required=True, type=int)
+
+    for name, helptext in (("final", "write FINAL.md from stdin and post status final"),
+                           ("accept", "accept the current FINAL.md")):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("session")
+        s.add_argument("--agent", required=True)
+
+    s = sub.add_parser("disagree", help="write DISAGREEMENT-<agent>.md from stdin and post status stop")
+    s.add_argument("session")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--open", required=True, type=int)
+
+    s = sub.add_parser("wait", help="block until the peer posts or the session is agreed")
+    s.add_argument("session")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--timeout", type=float, default=None)
+
+    s = sub.add_parser("status", help="summarise the session and its verdict")
+    s.add_argument("session")
+    s.add_argument("--json", action="store_true")
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        if args.cmd == "init":
+            print(init_session(args.project, args.topic, args.agent, args.mode, sys.stdin.read(),
+                               args.timeout_min, args.checkpoint, args.cap, args.blind))
+            return 0
+        if args.cmd == "wait":
+            found = wait(args.session, args.agent, args.timeout)
+            print(found or "timeout")
+            return 0 if found else 3
+        if args.cmd == "status":
+            st = status(args.session)
+            print(json.dumps(st, indent=2) if args.json else format_status(st))
+            return 0
+        if args.cmd == "post":
+            path = post(args.session, args.agent, args.status, args.open, sys.stdin.read())
+        elif args.cmd == "final":
+            path = final(args.session, args.agent, sys.stdin.read())
+        elif args.cmd == "accept":
+            path = accept(args.session, args.agent)
+        else:
+            path = disagree(args.session, args.agent, sys.stdin.read(), args.open)
+        print(path)
+        print("verdict: %s" % compute_status(os.path.dirname(path))["verdict"])
+        return 0
+    except CommsError as e:
+        print("comms: error: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
