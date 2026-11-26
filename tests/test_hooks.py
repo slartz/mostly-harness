@@ -523,6 +523,45 @@ class InstallerTests(Base):
             self.assertTrue(mod.GUARD_RE.search(ours), ours)
             self.assertTrue(mod.CTX_RE.search(ours.replace("guard.py", "context_guard.py")), ours)
 
+    LOOKALIKE_SUFFIXES = ("guard.py-report", "guard.py-old", "guard.py.bak", "guard.pyc", "guard.py~",
+                          "bash-guard.py", "my.guard.py", "myguard.py")
+
+    def lookalikes(self, script):
+        names = [n.replace("guard.py", script) for n in self.LOOKALIKE_SUFFIXES]
+        return [f"python3 /opt/tools/{n}" for n in names] + [f"python3 '/opt/tools/{n}'" for n in names]
+
+    def test_matchers_reject_suffixed_and_prefixed_names(self):
+        spec = importlib.util.spec_from_file_location("install_under_test", os.path.join(SRC, "install.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # import only: main() is not called
+        for script, pattern in (("guard.py", mod.GUARD_RE), ("context_guard.py", mod.CTX_RE)):
+            for other in self.lookalikes(script):
+                self.assertFalse(pattern.search(other), other)
+            for ours in (f"python3 /old/hooks/{script}", f"python3 /old/hooks/{script}; echo done",
+                         f"[ -f '/p/{script}' ] || exit 0; exec python3 '/p/{script}'",
+                         f"[ -f /p/{script} ] || exit 0; exec python3 /p/{script}",
+                         f'python3 "/p q/{script}"', f"python3\t/p/{script}\n"):
+                self.assertTrue(pattern.search(ours), ours)
+
+    def test_suffixed_lookalike_hooks_survive_install_and_remove(self):
+        pre_others = self.lookalikes("guard.py")
+        ups_others = self.lookalikes("context_guard.py")
+        self.seed({"hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": c} for c in pre_others]}],
+            "UserPromptSubmit": [{"hooks": [{"type": "command", "command": c} for c in ups_others]}],
+        }})
+        out = self.install()
+        self.assertEqual(out.count("replaced: "), 0, out)
+        s = self.settings()
+        self.assertEqual(self.commands(s, "PreToolUse"), pre_others + [hook_command(self.hookdir, "guard.py")])
+        self.assertEqual(self.commands(s, "UserPromptSubmit"),
+                         ups_others + [hook_command(self.hookdir, "context_guard.py")])
+        out = self.install("--remove")
+        self.assertEqual(out.count("removed: "), 2, out)
+        s = self.settings()
+        self.assertEqual(self.commands(s, "PreToolUse"), pre_others)
+        self.assertEqual(self.commands(s, "UserPromptSubmit"), ups_others)
+
     def test_similar_named_hooks_survive_install_and_remove(self):
         others = ["python3 /x/bash-guard.py", "python3 /x/secret-guard.py", "python3 /x/my.guard.py",
                   "python3 /x/myguard.py", "echo unrelated"]

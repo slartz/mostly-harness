@@ -166,6 +166,49 @@ class SavepointPrepTest(unittest.TestCase):
         self.assertEqual(g["remotes"], [])
         self.assertEqual(len(g["dirty"]), 20)
 
+    @unittest.skipUnless(HAVE_GIT, "git not available")
+    def test_git_failure_is_an_error_not_a_clean_tree(self):
+        self.git_init()
+        self.write("untracked.txt", "x")
+        with open(os.path.join(self.dir, ".git", "index"), "w") as f:
+            f.write("x")  # a corrupt index: git status exits non-zero
+        st = subprocess.run(["git", "-C", self.dir, "status", "--porcelain"],
+                            capture_output=True, text=True, env=self.env)
+        if st.returncode == 0:
+            self.skipTest("this git accepts the corrupt index")
+        g = self.run_script()["git"]
+        self.assertTrue(g["is_repo"])
+        self.assertIsNone(g["dirty"])
+        self.assertIsInstance(g["error"], str)
+        self.assertRegex(g["error"], r"^[\w-]+ failed: \S")
+        self.assertNotIn("\n", g["error"])
+
+    def stamp_tie(self, zebra_date, alpha_date, zebra_mtime, alpha_mtime):
+        for name, date, mtime in (("2026-11-26-1200-zebra.md", zebra_date, zebra_mtime),
+                                  ("2026-11-26-1200-alpha.md", alpha_date, alpha_mtime)):
+            self.write("cache/sessions/" + name, "---\ndate: %s\n---\n" % date if date else "")
+            os.utime(os.path.join(self.dir, "cache", "sessions", name), (mtime, mtime))
+        self.write("cache/sessions/2026-11-25-0900-older.md", "")
+        return self.run_script()
+
+    def test_same_stamp_ordered_by_front_matter_date(self):
+        out = self.stamp_tie("2026-11-26T12:00:05Z", "2026-11-26T12:00:55Z", 2000000000, 1000000000)
+        self.assertEqual(out["previous"]["file"], "2026-11-26-1200-alpha.md")
+        self.assertEqual(out["summaries"], ["2026-11-26-1200-alpha.md", "2026-11-26-1200-zebra.md",
+                                            "2026-11-25-0900-older.md"])
+
+    def test_same_stamp_lenient_dates_with_offsets(self):
+        # 14:00:30+02:00 is 12:00:30Z: earlier than alpha's 12:00:40 (no zone: UTC) despite the larger clock time
+        out = self.stamp_tie("2026-11-26T14:00:30+02:00", "2026-11-26 12:00:40", 2000000000, 1000000000)
+        self.assertEqual(out["previous"]["file"], "2026-11-26-1200-alpha.md")
+
+    def test_same_stamp_without_dates_falls_back_to_mtime(self):
+        out = self.stamp_tie(None, None, 1000000000, 2000000000)
+        self.assertEqual(out["previous"]["file"], "2026-11-26-1200-alpha.md")
+        out = self.stamp_tie(None, "not a date", 2000000000, 1000000000)
+        self.assertEqual(out["previous"]["file"], "2026-11-26-1200-zebra.md")
+        self.assertEqual(out["summaries"][2], "2026-11-25-0900-older.md")
+
     def snapshot(self):
         listing = {}
         for root, dirs, files in os.walk(self.dir):

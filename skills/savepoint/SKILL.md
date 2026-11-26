@@ -59,7 +59,9 @@ python3 <this skill's directory>/scripts/savepoint_prep.py --project <project di
 It prints one JSON object: the UTC time and file stamp, which canonical files exist,
 the newest summary in `cache/sessions/` with its frontmatter, the next summary's file
 name, and the git facts (is it a repository, is `cache/` ignored, the remotes). Use
-these values in steps 2, 3, 5 and 7 instead of working them out again. If the helper
+these values in steps 2, 3, 5 and 7 instead of working them out again. When a git
+fact is `null` and `git.error` is set, git itself failed: the state is unknown, not
+clean, so look at the repository by hand before committing or pushing. If the helper
 cannot run, run `date -u` (never infer the time) and do those checks by hand. All
 timestamps below are UTC.
 

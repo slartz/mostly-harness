@@ -633,7 +633,7 @@ work ──► /savepoint ──► docs synced, summary written, memory updated
 
 ## 5.6 A second skill: two agents working one question (`agentcomms`)
 
-With two tools on the same rules, the obvious next step is to let them check each other. Tell one of them "work with the other agent on X" and the `agentcomms` skill (in `skills/agentcomms/`) runs a structured exchange: a session folder under the project's `cache/agentcomms/`, numbered message files written in turn, and one line for you to paste into the other tool so it joins. It needs no server and no installation, works across tools and accounts, and leaves a record you can read afterwards.
+With two tools on the same rules, the obvious next step is to let them check each other. Tell one of them "work with the other agent on X" and the `agentcomms` skill (in `skills/agentcomms/`) runs a structured exchange: a session folder under the project's `cache/agentcomms/`, numbered message files written in turn, and one line for you to paste into the other session so it joins. It needs no server and no installation, works across tools and accounts, and leaves a record you can read afterwards. The two sides need not be different tools: two sessions of the same tool work the same way under two names, for example a main session and one that holds the context of a design it is producing.
 
 What makes it safe to leave running:
 
@@ -641,8 +641,10 @@ What makes it safe to leave running:
 - **Agreement has a definition:** both sides accept one `FINAL.md` by its hash. Anything else ends in a disagreement report, and you decide.
 - **It converges or stops.** A checkpoint at round 6 lets the exchange continue only while the list of open points is shrinking; round 10 is the cap; two rounds without progress stop it early. A helper script computes this, so "are we converging?" is not a matter of mood.
 - **One blocking wait per turn**, never a poll per model call.
+- **You can watch it.** Each side tells its own user, every turn, what it read and what it answered, and `comms.py log` prints a one-line-per-message digest of the whole exchange.
+- **It keeps listening after a conclusion.** A conclusion is often a plan that needs your decision. Both sides wait on; you answer in either session and the work continues there. It ends when you say it is over or after an idle limit. A decision relayed by the other agent covers only work you had already authorised on that side: a push, a deploy or a rules change still needs your word given directly to the agent that does it.
 
-Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed.
+Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's), commission (one side requests and reviews, the other produces, and nobody accepts a picture without opening it) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed, and its first run between the two tools found five more defects in a release candidate, one of them in the exchange script itself.
 
 # Part 6 — Layer 5: enforcement (`settings.json`, permissions, hooks)
 

@@ -202,6 +202,43 @@ class BuildDeployTests(unittest.TestCase):
         self.mod.write_atomic(p, "two\n")
         self.assertEqual((self.read(p), self.mode(p)), ("two\n", 0o600))
 
+    UTF16 = "# My own rules\n\nhand-written café\n".encode("utf-16")
+
+    def write_bytes(self, path, data):
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def read_bytes(self, path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def test_non_utf8_target_refused_without_force(self):
+        self.write_bytes(self.target, self.UTF16)
+        p = self.build("--deploy")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("REFUSED", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertEqual(self.read_bytes(self.target), self.UTF16)
+        self.assertEqual(self.backups(), [])
+
+    def test_non_utf8_target_force_backs_up_bytes_and_replaces(self):
+        self.write_bytes(self.target, self.UTF16)
+        p = self.build("--deploy", "--force")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("--- deployed", p.stdout)
+        self.assertEqual(self.read(self.target), self.render)
+        self.assertEqual(len(self.backups()), 1)
+        self.assertEqual(self.read_bytes(self.backups()[0]), self.UTF16)
+
+    def test_check_reports_drift_on_non_utf8_target(self):
+        self.write_bytes(self.target, self.UTF16)
+        p = self.build("--check")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("DRIFT", p.stdout)
+        self.assertEqual(self.read_bytes(self.target), self.UTF16)
+
     def test_backups_never_overwritten_in_same_second(self):
         self.write(self.target, self.header_line + "\n\noriginal\n")
         os.chmod(self.target, 0o640)

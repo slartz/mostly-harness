@@ -21,9 +21,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.expanduser("~/.claude/settings.json")
 
 # The script name only as a whole path component: "context_guard.py", "bash-guard.py" and
-# "my.guard.py" all end in "guard.py" and must not match.
-GUARD_RE = re.compile(r"(?:^|[\s/'\"])guard\.py(?![\w.])")
-CTX_RE = re.compile(r"(?:^|[\s/'\"])context_guard\.py(?![\w.])")
+# "my.guard.py" all end in "guard.py" and must not match. After the name only the end, a
+# space, a quote or ";" may follow, so "guard.py-report" or "guard.py~" is not ours either.
+GUARD_RE = re.compile(r"(?:^|[\s/'\"])guard\.py(?=$|[\s'\";])")
+CTX_RE = re.compile(r"(?:^|[\s/'\"])context_guard\.py(?=$|[\s'\";])")
 
 
 def command_for(script):
