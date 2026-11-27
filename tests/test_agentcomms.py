@@ -1091,11 +1091,9 @@ class ApprovalTests(Base):
         snap = self.snapshot(s)
         self.assertEqual(self.approved(s), (0, "approved: 5 target: build 7 token: none"))
         self.assertEqual(self.snapshot(s), snap)
-        self.assertEqual(self.approved(s, agent="a"), (1, "not approved: not granted"))
-        comms.grant(s, "a", "publish-docs")
-        self.assertEqual(self.approved(s, agent="a"), (1, "not approved: not granted"))
+        self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
         comms.grant(s, "a", "deploy")
-        self.assertEqual(self.approved(s, agent="a"), (0, "approved: 5 target: build 7 token: none"))
+        self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
         comms.grant(s, "b", "publish-docs")
         self.assertEqual(self.approved(s), (1, "not approved: not granted"))
         comms.grant(s, "b", "deploy")
@@ -1128,6 +1126,23 @@ class ApprovalTests(Base):
         self.assertEqual(run("approved", os.path.join(self.project, "missing"), "deploy", "--agent", "b").returncode,
                          2)
 
+    def test_approved_only_for_the_other_sides_approval_with_a_target(self):
+        s = self.agreed_session()
+        comms.grant(s, "a", "deploy")
+        comms.grant(s, "b", "deploy")
+        self.approve(s, agent="b", target="rev 1")
+        self.assertEqual(self.approved(s, agent="b"), (1, "not approved: own approval"))
+        self.assertEqual(self.approved(s, agent="a"), (0, "approved: 4 target: rev 1 token: none"))
+        own = self.approve(s, agent="a", target="rev 2")
+        self.assertEqual(self.approved(s, agent="a"), (0, "approved: 4 target: rev 1 token: none"))
+        self.assertEqual(self.approved(s, agent="b"), (0, "approved: 5 target: rev 2 token: none"))
+        text = read(own)
+        self.assertIn("target: rev 2\n", text)
+        with open(own, "w") as f:
+            f.write(text.replace("target: rev 2\n", ""))
+        self.assertEqual(self.approved(s, agent="b"), (1, "not approved: no target"))
+        self.assertEqual(self.approved(s, agent="a"), (0, "approved: 4 target: rev 1 token: none"))
+
     def test_closed_session_is_not_agreed(self):
         s = self.agreed_session()
         comms.grant(s, "b", "deploy")
@@ -1151,7 +1166,7 @@ class ApprovalTests(Base):
             tzinfo=datetime.timezone.utc)
         self.assertLess(abs((datetime.datetime.now(datetime.timezone.utc) - when).total_seconds()), 120)
         self.assertEqual(self.approved(s), (1, "not approved: used"))
-        self.assertEqual(self.approved(s, agent="a"), (0, "approved: 5 target: rev 2 token: none"))
+        self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
 
         before = self.snapshot(s)
         for args, text in ((["--approval", "5", "--keyword", "deploy", "--result", "again"], "already recorded"),

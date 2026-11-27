@@ -217,8 +217,9 @@ carry a short list of named approvals that may be relayed.
   not.
 - **Checked and spent by the other side.** Before acting it runs
   `comms.py approved SESSION push --agent <its name>`, which succeeds only if the
-  keyword is on the brief's list and in this side's own grant, the session is still
-  agreed on the same `FINAL.md`, and the approval has not been used. It then does
+  approval was posted by the other side and names a target, the keyword is on the
+  brief's list and in this side's own grant, the session is still agreed on the same
+  `FINAL.md`, and the approval has not been used. It then does
   exactly what the target names, and records it with `comms.py done`. A used approval
   cannot be applied again to later work.
 - **Signed tokens, where the owner has set them up.** If a hook on the owner's prompt

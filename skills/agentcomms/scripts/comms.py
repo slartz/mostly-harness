@@ -649,8 +649,8 @@ def grant(session, agent, keywords):
 
 
 def approved(session, keyword, agent):
-    """{"approved": True, "number", "target", "token"} for the newest approval of keyword that agent
-    may act on, or {"approved": False, "reason"}."""
+    """{"approved": True, "number", "target", "token"} for the newest approval of keyword, posted by
+    the other side and naming a target, that agent may act on; or {"approved": False, "reason"}."""
     session = check_session(session)
     check_agent(agent)
     _check_keyword(keyword)
@@ -666,7 +666,11 @@ def approved(session, keyword, agent):
     candidates = [a for a in st["approvals"] if keyword in a["keywords"]]
     if not candidates:
         return no("no approval")
-    fresh = [a for a in candidates if a["state"] == "valid"]
+    # An approval is relayed: a side acts only on one the other side posted.
+    relayed = [a for a in candidates if a["agent"] != agent]
+    if not relayed:
+        return no("own approval")
+    fresh = [a for a in relayed if a["state"] == "valid"]
     if not fresh:
         return no("stale")
     if st["verdict"] != "agreed":
@@ -681,7 +685,9 @@ def approved(session, keyword, agent):
     if not unused:
         return no("used")
     a = unused[-1]
-    return {"approved": True, "number": a["number"], "target": a["target"] or "none", "token": a["token"] or "none"}
+    if not a["target"]:
+        return no("no target")
+    return {"approved": True, "number": a["number"], "target": a["target"], "token": a["token"] or "none"}
 
 
 def done(session, agent, number, keyword, result):
