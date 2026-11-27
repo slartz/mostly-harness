@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Helper for the agentcomms folder protocol (see ../SKILL.md). Stdlib only, Python 3.9.
 
-Subcommands: init, post, final, accept, disagree, owner, close, wait, status, log, approved.
+Subcommands: init, post, final, accept, disagree, owner, close, wait, status, log, grant, approved, done.
 Run with --help for usage. Exit codes: 0 success, 1 `approved` found no valid approval,
 2 usage or validation error, 3 wait deadline.
+
+Only `owner --approve` creates an approval; no message body is ever read for keywords. An approval
+is effective for one agent only when the owner also granted that keyword to it directly (GRANT-<agent>),
+and each approval is spent once per agent and keyword (USED-<agent>).
 
 A BRIEF.md without a `peer:` field is a legacy session: any agent names, no summary
 required. The agreement rule (see compute_status) applies to every session.
@@ -27,6 +31,9 @@ STATUSES = ("propose", "counter", "accept", "final", "stop")
 KEYWORD_RE = re.compile(r"^[a-z]+(-[a-z]+)*$")
 MAX_BODY_LINES = 60
 MAX_SUMMARY = 120
+MAX_TARGET = 200
+MAX_RESULT = 200
+MAX_TOKEN_BYTES = 4096
 LOCK_NAME = ".lock"
 LONG_TIMEOUT_MODES = ("review", "adversarial-analysis", "diagnosis", "shared-work", "commission")
 LONG_TIMEOUT_MIN = 120
@@ -272,6 +279,7 @@ def compute_status(session):
     required = list(agents) if agents else posters
     reopened_at = max([m.num for m in msgs if m.reopens] or [0])
     approvals = [{"number": m.num, "agent": m.agent, "keywords": m.approvals, "final": m.meta.get("final", ""),
+                  "target": m.meta.get("target") or None, "token": m.meta.get("token") or None,
                   "state": "valid" if final_sha and m.meta.get("final") == final_sha else "stale"}
                  for m in msgs if m.status == "owner" and m.approvals]
     concluded_at = {}
@@ -512,38 +520,196 @@ def disagree(session, agent, text, open_count, summary=None):
                             "Stopping: see %s sha256 %s\n" % (name, sha256_file(path)), summary, check_turn=False)
 
 
-def owner(session, agent, text, open_count, summary=None, approve=None):
+def _one_line(value, flag, limit):
+    if value is None or "\n" in value or "\r" in value:
+        raise CommsError("%s is required and must be one line" % flag)
+    value = value.strip()
+    if not value or len(value) > limit:
+        raise CommsError("%s must have 1 to %d characters" % (flag, limit))
+    return value
+
+
+def _check_keyword(keyword):
+    if not KEYWORD_RE.match(keyword or ""):
+        raise CommsError("invalid approval keyword %r: use lowercase words joined by hyphens" % keyword)
+    return keyword
+
+
+def _check_registered(brief, agent):
+    agents = registered(brief)
+    if not agents or agent not in agents:
+        raise CommsError("agent %s is not registered in this session" % agent)
+
+
+def _read_token(path):
+    """The text of a token file: at most MAX_TOKEN_BYTES, a JSON object."""
+    if not os.path.isfile(path):
+        raise CommsError("--token-file %r is not a file" % path)
+    try:
+        with open(path, "rb") as f:
+            data = f.read(MAX_TOKEN_BYTES + 1)
+    except OSError as e:
+        raise CommsError("--token-file cannot be read: %s" % e)
+    if len(data) > MAX_TOKEN_BYTES:
+        raise CommsError("--token-file is larger than %d bytes" % MAX_TOKEN_BYTES)
+    try:
+        text = data.decode("utf-8")
+        obj = json.loads(text)
+    except ValueError:
+        raise CommsError("--token-file is not valid JSON")
+    if not isinstance(obj, dict):
+        raise CommsError("--token-file must hold a JSON object")
+    return text
+
+
+def owner(session, agent, text, open_count, summary=None, approve=None, target=None, token_file=None):
     """Post the owner's decision. With approve, it records relayable named approvals bound to
-    the current FINAL.md; such a message neither reopens the session nor starts a phase."""
+    the current FINAL.md of an agreed session, with the target they are for and an optional token;
+    such a message neither reopens the session nor starts a phase."""
     session, brief, summary = _prepare(session, agent, summary)
     _check_open(open_count)
     approve = parse_keywords(approve or [], "approval keyword")
     for k in approve:
         if not brief["peer"] or k not in brief["relayable"]:
             raise CommsError("approval '%s' is not relayable in this session" % k)
+    token = None
+    if approve:
+        target = _one_line(target, "--target", MAX_TARGET)
+        if token_file is not None:
+            token = _read_token(token_file)
+    elif target is not None or token_file is not None:
+        raise CommsError("--target and --token-file are only valid with --approve")
     if not text.strip():
         raise CommsError("owner decision text on stdin is empty")
     _check_body(text)
     with _SessionLock(session):
-        extra = ()
+        extra = []
+        token_path = None
         if approve:
-            _precheck(session, brief, agent, "owner", False)
-            final_path = os.path.join(session, "FINAL.md")
-            if not os.path.isfile(final_path):
-                raise CommsError("--approve needs FINAL.md: an approval is bound to an agreed result")
-            extra = (("approve", ", ".join(approve)), ("final", sha256_file(final_path)))
-        return _post_locked(session, brief, agent, "owner", open_count, text, summary, check_turn=False,
-                            extra=extra)
+            msgs = _precheck(session, brief, agent, "owner", False)
+            st = compute_status(session)
+            if st["verdict"] != "agreed":
+                raise CommsError("--approve needs an agreed session (verdict is %s): an approval is bound to "
+                                 "an agreed FINAL.md" % st["verdict"])
+            extra = [("approve", ", ".join(approve)), ("final", st["final"]["sha256"]), ("target", target)]
+            if token is not None:
+                name = "TOKEN-%03d.json" % (msgs[-1].num + 1 if msgs else 1)
+                try:
+                    write_new(os.path.join(session, name), token)
+                except FileExistsError:
+                    raise CommsError("%s already exists" % name)
+                token_path = os.path.join(session, name)
+                extra.append(("token", name))
+        try:
+            return _post_locked(session, brief, agent, "owner", open_count, text, summary, check_turn=False,
+                                extra=extra)
+        except BaseException:
+            if token_path:
+                os.unlink(token_path)
+            raise
 
 
-def approved(session, keyword):
-    """The number of the latest valid approval for keyword, or None."""
+def read_grant(session, agent):
+    path = os.path.join(session, "GRANT-%s" % agent)
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return parse_keywords(f.read().strip(), "GRANT-%s keyword" % agent)
+
+
+def read_used(session, agent):
+    path = os.path.join(session, "USED-%s" % agent)
+    if not os.path.isfile(path):
+        return []
+    used = []
+    with open(path, encoding="utf-8") as f:
+        for i, line in enumerate(f.read().splitlines(), 1):
+            parts = line.split(" ", 3)
+            if len(parts) != 4 or not parts[0].isdigit() or not KEYWORD_RE.match(parts[1]):
+                raise CommsError("USED-%s line %d is malformed" % (agent, i))
+            used.append({"number": int(parts[0]), "keyword": parts[1], "time": parts[2], "result": parts[3]})
+    return used
+
+
+def grant(session, agent, keywords):
+    """Record the approvals the owner granted to this agent directly (replaces an earlier grant)."""
     session = check_session(session)
-    if not KEYWORD_RE.match(keyword or ""):
-        raise CommsError("invalid approval keyword %r: use lowercase words joined by hyphens" % keyword)
-    valid = [a["number"] for a in compute_status(session)["approvals"]
-             if a["state"] == "valid" and keyword in a["keywords"]]
-    return valid[-1] if valid else None
+    check_agent(agent)
+    keywords = parse_keywords(keywords, "grant keyword")
+    if not keywords:
+        raise CommsError("--keywords needs at least one keyword")
+    brief = read_brief(session)
+    if not brief["relayable"]:
+        raise CommsError("this session has no relayable list: nothing can be granted")
+    _check_registered(brief, agent)
+    with _SessionLock(session):
+        path = os.path.join(session, "GRANT-%s" % agent)
+        write_replace(path, ", ".join(keywords) + "\n")
+    return path
+
+
+def approved(session, keyword, agent):
+    """{"approved": True, "number", "target", "token"} for the newest approval of keyword that agent
+    may act on, or {"approved": False, "reason"}."""
+    session = check_session(session)
+    check_agent(agent)
+    _check_keyword(keyword)
+    brief = read_brief(session)
+    agents = registered(brief)
+    if agents and agent not in agents:
+        raise CommsError("agent %s is not registered in this session (%s)" % (agent, ", ".join(agents)))
+    st = compute_status(session)
+
+    def no(reason):
+        return {"approved": False, "reason": reason}
+
+    candidates = [a for a in st["approvals"] if keyword in a["keywords"]]
+    if not candidates:
+        return no("no approval")
+    fresh = [a for a in candidates if a["state"] == "valid"]
+    if not fresh:
+        return no("stale")
+    if st["verdict"] != "agreed":
+        return no("not agreed")
+    if keyword not in brief["relayable"]:
+        return no("not relayable")
+    if keyword not in read_grant(session, agent):
+        return no("not granted")
+    # Recording one approval as used spends it and every older approval of the same keyword.
+    last_used = max([u["number"] for u in read_used(session, agent) if u["keyword"] == keyword] or [0])
+    unused = [a for a in fresh if a["number"] > last_used]
+    if not unused:
+        return no("used")
+    a = unused[-1]
+    return {"approved": True, "number": a["number"], "target": a["target"] or "none", "token": a["token"] or "none"}
+
+
+def done(session, agent, number, keyword, result):
+    """Record that agent carried out keyword under the approval in message number."""
+    session = check_session(session)
+    check_agent(agent)
+    _check_keyword(keyword)
+    if number < 1:
+        raise CommsError("--approval must be a message number of 1 or more")
+    result = _one_line(result, "--result", MAX_RESULT)
+    brief = read_brief(session)
+    _check_registered(brief, agent)
+    with _SessionLock(session):
+        m = next((m for m in list_messages(session) if m.num == number), None)
+        if m is None or m.status != "owner" or keyword not in m.approvals:
+            raise CommsError("message %03d is not an owner message approving %s" % (number, keyword))
+        if any(u["number"] == number and u["keyword"] == keyword for u in read_used(session, agent)):
+            raise CommsError("approval %03d for %s is already recorded as used by %s" % (number, keyword, agent))
+        path = os.path.join(session, "USED-%s" % agent)
+        old = ""
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        if old and not old.endswith("\n"):
+            old += "\n"
+        when = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        write_replace(path, old + "%d %s %s %s\n" % (number, keyword, when, result))
+    return path
 
 
 def close(session, agent, summary=None):
@@ -603,7 +769,22 @@ def wait(session, agent, timeout=None, after=None, interval=2.0):
 
 
 def status(session):
-    return compute_status(check_session(session))
+    """compute_status plus each side's grant (and its effective part) and used approvals."""
+    session = check_session(session)
+    st = compute_status(session)
+    brief = read_brief(session)
+    names = list(registered(brief) or [])
+    for name in sorted(os.listdir(session)):
+        for prefix in ("GRANT-", "USED-"):
+            a = name[len(prefix):]
+            if name.startswith(prefix) and AGENT_RE.match(a) and a not in names:
+                names.append(a)
+    st["grants"] = {}
+    for a in names:
+        keywords = read_grant(session, a)
+        st["grants"][a] = {"keywords": keywords, "effective": [k for k in keywords if k in brief["relayable"]]}
+    st["used"] = {a: read_used(session, a) for a in names}
+    return st
 
 
 def log_lines(session):
@@ -635,6 +816,13 @@ def format_status(st):
             for a in st["approvals"]))
     else:
         lines.append("approvals: none")
+    if "grants" in st:
+        lines.append("grants: " + ("; ".join(
+            "%s [%s] effective [%s]" % (a, ", ".join(g["keywords"]), ", ".join(g["effective"]))
+            if g["keywords"] else "%s none" % a for a, g in st["grants"].items()) or "none"))
+        lines.append("used: " + ("; ".join(
+            "%s %s" % (a, ", ".join("%03d %s (%s)" % (u["number"], u["keyword"], u["result"]) for u in used)
+                       if used else "none") for a, used in st["used"].items()) or "none"))
     lines.append("verdict: %s" % st["verdict"])
     return "\n".join(lines)
 
@@ -688,8 +876,26 @@ def build_parser():
     writer("disagree", "write DISAGREEMENT-<agent>.md from stdin and post status stop", with_open=True)
     s = writer("owner", "post the owner's decision (body on stdin), status owner", with_open=True)
     s.add_argument("--approve", action="append", default=None, metavar="KEYWORD",
-                   help="relay a named approval of the current FINAL.md (repeatable)")
+                   help="relay a named approval of the current, agreed FINAL.md (repeatable)")
+    s.add_argument("--target", default=None,
+                   help="with --approve (required): the revision or result approved, one line, at most %d "
+                        "characters" % MAX_TARGET)
+    s.add_argument("--token-file", default=None,
+                   help="with --approve: a JSON object of at most %d bytes, copied as TOKEN-<NNN>.json"
+                        % MAX_TOKEN_BYTES)
     writer("close", "close the session, status closed")
+
+    s = sub.add_parser("grant", help="record the approvals the owner granted to this agent directly")
+    s.add_argument("session")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--keywords", required=True, help="comma-separated; replaces an earlier grant")
+
+    s = sub.add_parser("done", help="record that the agent carried out KEYWORD under approval N")
+    s.add_argument("session")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--approval", required=True, type=int, metavar="N")
+    s.add_argument("--keyword", required=True)
+    s.add_argument("--result", required=True, help="one line, at most %d characters" % MAX_RESULT)
 
     s = sub.add_parser("wait", help="block until something needs this agent's attention")
     s.add_argument("session")
@@ -704,9 +910,10 @@ def build_parser():
     s = sub.add_parser("log", help="one line per message: number, agent, status, open, summary")
     s.add_argument("session")
 
-    s = sub.add_parser("approved", help="exit 0 and print the message number if KEYWORD has a valid approval")
+    s = sub.add_parser("approved", help="exit 0 if the agent may act on an approval of KEYWORD, else exit 1")
     s.add_argument("session")
     s.add_argument("keyword")
+    s.add_argument("--agent", required=True)
     return p
 
 
@@ -720,9 +927,18 @@ def main(argv=None):
                                relayable=args.relayable))
             return 0
         if args.cmd == "approved":
-            num = approved(args.session, args.keyword)
-            print(num if num is not None else "not approved")
-            return 0 if num is not None else 1
+            r = approved(args.session, args.keyword, args.agent)
+            if not r["approved"]:
+                print("not approved: %s" % r["reason"])
+                return 1
+            print("approved: %d target: %s token: %s" % (r["number"], r["target"], r["token"]))
+            return 0
+        if args.cmd == "grant":
+            print(grant(args.session, args.agent, args.keywords))
+            return 0
+        if args.cmd == "done":
+            print(done(args.session, args.agent, args.approval, args.keyword, args.result))
+            return 0
         if args.cmd == "wait":
             line, code = wait(args.session, args.agent, args.timeout, args.after)
             print(line)
@@ -744,7 +960,8 @@ def main(argv=None):
         elif args.cmd == "disagree":
             path = disagree(args.session, args.agent, sys.stdin.read(), args.open, args.summary)
         elif args.cmd == "owner":
-            path = owner(args.session, args.agent, sys.stdin.read(), args.open, args.summary, args.approve)
+            path = owner(args.session, args.agent, sys.stdin.read(), args.open, args.summary, args.approve,
+                         args.target, args.token_file)
         else:
             path = close(args.session, args.agent, args.summary)
         print(path)
