@@ -56,16 +56,17 @@ To remove the gate, delete this entry.
   machine, or the sandbox.
 - **Does not cover the other side.** The receiving agent still trusts what was relayed, unless signed
   tokens are set up and it has a verifier.
-- **A relayed `push` has not yet been seen working.** In the first live test (2026-11-30) a relayed
-  `commit` worked: the receiving agent checked it, committed and recorded the use. The relayed `push`
-  was not performed. The gate passed it and the receiving agent's check succeeded, but the receiving
-  tool's own automatic approval review (Codex, in that test) rejected the command before Git ran. It
-  had been told the destination was a public repository, and it found the approval only in a relayed
-  file, not in the owner's words in its own chat. The destination was in fact private: the relaying
-  agent had described it from its name without checking. What that review does with a correctly
-  described push is untested, as is whether a signed token would satisfy it. Until then, push from
-  the session where the approval was typed, or type the approval in the session that pushes. State a
-  destination's visibility from a check (`gh repo view --json visibility`), not from its name.
+- **The receiving tool's own review still has the last word.** Live tests on 2026-11-30, with Codex as
+  the receiving side: a relayed `commit` worked, and a relayed `push` to a private repository worked
+  end to end. The gate passed the typed approval, the receiving agent checked the repository's
+  visibility itself, its `comms.py approved` check succeeded, its host's automatic approval review
+  allowed the command, and it recorded the use. An earlier attempt had been refused by that same
+  review before Git ran: the destination had been described to it, wrongly, as a public repository,
+  so it treated the push as a publication and would not accept an approval it could only see in a
+  relayed file. State a destination's visibility from a check (`gh repo view --json visibility`), not
+  from its name, and expect a receiving tool to refuse a relayed approval for anything it considers
+  publishing. Not tested: a relayed push to a repository that really is public, and whether a signed
+  token would change that review's answer.
 - **Depends on undocumented transcript fields** (`origin.kind`, `queued_command`). Checked against a real
   transcript on 2026-11-27. If a Claude Code update changes them, the gate blocks and says so; it does
   not fail open.
