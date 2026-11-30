@@ -11,6 +11,7 @@ and the SDK-driven scheduled tasks alike.
 | `context_guard.py` | UserPromptSubmit | Three-tier context nudge: soft at `context_soft` (FYI), hard at `context_hard` (finish, then stop), critical at `context_critical` (pause and ask once) |
 | `guard.json` | — | Modes and thresholds; edit and it takes effect on the next call |
 | `install.py` | — | Wires both into `~/.claude/settings.json` (`--remove` undoes it) |
+| `approval/` | PreToolUse (Bash), UserPromptSubmit | Optional hooks for `agentcomms` approvals; not wired by `install.py`, see `approval/README.md` |
 
 Log of every decision: `~/.claude/hooks/state/guard.log`
 (`ENFORCE` = blocked, `WARN` = would have blocked, `NUDGE` = context line injected,

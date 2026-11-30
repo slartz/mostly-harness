@@ -29,8 +29,9 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 | `build.py`, `deploy.sh` | Render `rules/` into `~/.claude/CLAUDE.md`; check for drift | Part 2 intro |
 | `dist/CLAUDE.md` | The rendered rules without the machine-local file, written by `build.py --dist` | — |
 | `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
-| `tests/` | Tests for the hooks and the installer: `python3 -m unittest discover -s tests` | — |
+| `tests/` | Tests for the hooks, the installer, `build.py` and the skill helpers: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
+| `hooks/approval/` | Optional hooks for `agentcomms` approvals: a gate that blocks relaying an approval you did not type, and signed tokens. See its README | Part 5.6 |
 | `skills/savepoint/` | Doc sync plus a resumable session summary | Part 5 |
 | `skills/agentcomms/` | Two agents (for example Claude Code and Codex) work one question over a shared folder until they agree or report what they disagree on | Part 5.6 |
 | `templates/` | The eight standard project files | Part 3 |
