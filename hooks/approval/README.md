@@ -56,14 +56,16 @@ To remove the gate, delete this entry.
   machine, or the sandbox.
 - **Does not cover the other side.** The receiving agent still trusts what was relayed, unless signed
   tokens are set up and it has a verifier.
-- **A relayed `push` can still be refused on the other side.** In the first live test (2026-11-30) a
-  relayed `commit` worked: the receiving agent checked it, committed and recorded the use. A relayed
-  `push` to a public repository did not. The gate passed it and the receiving agent's check succeeded,
-  but the receiving tool's own automatic approval review (Codex, in that test) rejected the command
-  before Git ran, because the approval reached it as a relayed file and not as the owner's words in its
-  own chat. Treat a relayed `push` as unreliable: push from the session where the approval was typed,
-  or type the approval in the session that pushes. Whether a signed token would satisfy such a review
-  is untested.
+- **A relayed `push` has not yet been seen working.** In the first live test (2026-11-30) a relayed
+  `commit` worked: the receiving agent checked it, committed and recorded the use. The relayed `push`
+  was not performed. The gate passed it and the receiving agent's check succeeded, but the receiving
+  tool's own automatic approval review (Codex, in that test) rejected the command before Git ran. It
+  had been told the destination was a public repository, and it found the approval only in a relayed
+  file, not in the owner's words in its own chat. The destination was in fact private: the relaying
+  agent had described it from its name without checking. What that review does with a correctly
+  described push is untested, as is whether a signed token would satisfy it. Until then, push from
+  the session where the approval was typed, or type the approval in the session that pushes. State a
+  destination's visibility from a check (`gh repo view --json visibility`), not from its name.
 - **Depends on undocumented transcript fields** (`origin.kind`, `queued_command`). Checked against a real
   transcript on 2026-11-27. If a Claude Code update changes them, the gate blocks and says so; it does
   not fail open.
