@@ -39,6 +39,7 @@ ln -s "$(pwd -P)/codex/skills/agentcomms" "$HOME/.agents/skills/agentcomms"
 ```
 
 Open a fresh Codex chat and check that `$agentcomms` appears in the skill picker. Keep the checkout available so the wrapper can verify and load the protocol and helper from the repository root.
+Open the joining Codex chat in the project that owns the session folder.
 
 ## Files and host requirements
 
