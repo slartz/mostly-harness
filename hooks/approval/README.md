@@ -41,8 +41,8 @@ In the `PreToolUse` list in `~/.claude/settings.json`:
 ```
 
 Tested live on 2026-11-27: a relay-shaped command without a typed approval was blocked with the phrase
-to type. Not yet seen live: the pass after a typed `approve <keyword>` (it passes on a copy of a real
-transcript). To remove the gate, delete this entry.
+to type. Seen live on 2026-11-30: the gate passed a typed `approve commit` and a typed `approve push`.
+To remove the gate, delete this entry.
 
 ## What it stops, and what it does not
 
@@ -56,6 +56,14 @@ transcript). To remove the gate, delete this entry.
   machine, or the sandbox.
 - **Does not cover the other side.** The receiving agent still trusts what was relayed, unless signed
   tokens are set up and it has a verifier.
+- **A relayed `push` can still be refused on the other side.** In the first live test (2026-11-30) a
+  relayed `commit` worked: the receiving agent checked it, committed and recorded the use. A relayed
+  `push` to a public repository did not. The gate passed it and the receiving agent's check succeeded,
+  but the receiving tool's own automatic approval review (Codex, in that test) rejected the command
+  before Git ran, because the approval reached it as a relayed file and not as the owner's words in its
+  own chat. Treat a relayed `push` as unreliable: push from the session where the approval was typed,
+  or type the approval in the session that pushes. Whether a signed token would satisfy such a review
+  is untested.
 - **Depends on undocumented transcript fields** (`origin.kind`, `queued_command`). Checked against a real
   transcript on 2026-11-27. If a Claude Code update changes them, the gate blocks and says so; it does
   not fail open.
