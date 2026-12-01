@@ -33,8 +33,9 @@ server.
   the owner's word, and only as far as Main and secondary allows: decisions and file
   scope inside the project that owns the session. Anything that needs the owner's word
   each time (push, deploy, rules files, settings, publishing) needs the owner's direct
-  instruction on the side that performs it, with one exception: a named approval the
-  owner granted to this side for this session (see Relayed approvals).
+  instruction on the side that performs it. The one exception is a commit or a push
+  under a named approval the owner granted to this side for this session (see Relayed
+  approvals).
 - **Main and secondary.** The session where the owner started the exchange (the
   initiator in `BRIEF.md`) is main: the owner's chat for the exchange, and where
   questions go. The joiner is secondary. A secondary that needs the owner's answer or
@@ -43,7 +44,7 @@ server.
   On the secondary side that message counts as the owner's word. It may change which
   files the secondary edits, inside the project that owns the session and without
   overlapping main's files; the change is part of the brief from then on. It is not an
-  approval: commit, push and the other named operations still need `--approve`. The
+  approval: a commit or a push still needs `--approve`. The
   owner may steer the secondary chat directly at any time; the secondary follows that
   and tells main. An `owner` message posted by the secondary is a report: before acting
   on it outside the brief, main confirms with the owner.
