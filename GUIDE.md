@@ -217,14 +217,15 @@ This is the behavioural heart of the harness, and the section that changed most.
 | Tier | Covers | What it takes |
 |---|---|---|
 | **1. Free** | Reading, searching, analysis, read-only commands, a quick sanity test, research, read-only subagents within the caps, drafts and reports written to `cache/` | Nothing. Do it, then say what was done. If it would be unusually expensive (many agents, hours), state the rough cost first. |
-| **2. One go, then finish** | Edits inside the current project, commits, push of the main branch to non-production remotes | One explicit go ("do it", "fix it", "ok", or "can we fix X?" about a change already discussed). The go covers the obvious sub-steps: the tests and docs the change touches, the journal entry, commit and push. No mid-task check-ins for steps the go already covers. Routine, reversible implementation choices stay with the implementer and are listed afterwards. |
+| **2. One go, then finish** | Edits inside the current project, commits, push of the main branch to private non-production remotes | One explicit go ("do it", "fix it", "ok", or "can we fix X?" about a change already discussed). The go covers the obvious sub-steps: the tests and docs the change touches, the journal entry, commit and push. No mid-task check-ins for steps the go already covers. Routine, reversible implementation choices stay with the implementer and are listed afterwards. |
 | **3. Always per instance** | Anything that changes what production runs; settings, permissions, hooks and the rules files themselves; anything outside the current project; deleting what git cannot restore; sending, posting or publishing; paid services; a material design choice where the spec has a gap; agent fleets | The human's explicit word for that specific action, every time. An earlier or general go does not carry over: "build it" is not "ship it". Installing is never allowed. |
 | **4. New problem found mid-task** | Something discovered while executing | Keep going on the approved work it does not affect. Report it. Fix it only if it blocks the approved task *and* the fix fits the go already given. "While I was in there I also fixed X" is scope creep whatever the size of the fix. |
 
 Three clauses ride along with the tiers:
 
 - **Still discussion, not a go:** a question, an observation, thinking aloud, or "X should…" about something not yet discussed. Analyse, recommend, say what you would do — then wait. If unsure whether something was a go, ask once.
-- **Before the first push in a repository, check what a push triggers** (branch, remote, CI, deploy). A push that deploys production *is* a production change, whatever the branch is called; if the effect is unknown, stop and ask. Never force-push. A commit carries only the task's changes.
+- **Before the first push in a repository, check what a push triggers and who can see the remote** (branch, remote, CI, deploy, visibility). A push that deploys production *is* a production change, whatever the branch is called. A push to a publicly visible remote is publishing, whatever it deploys: it needs the human's word for that push. Take visibility from the host (for example `gh repo view --json visibility`), never from the repository's name. If the effect or the visibility is unknown, stop and ask. Never force-push. A commit carries only the task's changes.
+- **The tier-3 list and the push rules have their own section in the rules file, "Reserved Actions".** They stay in force when the autonomy section is replaced with another variant (Appendix H.1).
 - **Understand before fixing:** code that looks like it is "missing cleanup / error handling / a delete / a retry" is often that way on purpose, for safety, atomicity or idempotency. Ask about intent before proposing a fix.
 
 And one about approval modes: **auto-approval modes change none of this.** They skip prompts for routine steps inside the agreed task; they are not authority to act on discoveries.
@@ -517,7 +518,7 @@ These rules began as memory entries. They are the "interest" on the harness: non
 | **Momentum is not consent, and a design gap needs a yes.** A question about something not yet discussed is discussion, however fast the session is moving. Where a request leaves a material design choice open, restate the design with your proposed fills marked and get an explicit yes. | Five recorded "strikes": implementing an interpretation while the design discussion was still open; answering "Want that?" → *question back* → "Building it"; shipping two changes in response to two questions. |
 | **Gate by consequence.** Looking is free; one go covers an in-project change through commit and push; production, guardrails, other projects and irreversible actions need a go each time. *(This replaced "ask before acting — always", which had extended the gate even to read-only investigation.)* | The older rule was written after the assistant claimed the owner's rules conflicted ("be autonomous" vs "ask"), and it was right for its time: stopping an unapproved action mid-run is what breaks things. A year on, the owner judged that the asking had itself become the cost (Part 2.8). |
 | **Two gates, never merged: the code gate and the production gate.** "Build it" is not "ship it". Anything that changes what production runs needs its own explicit, per-instance authorisation. Dev and staging deploy freely. | A push to a production branch as a side-effect of a commit-and-push habit. |
-| **Push after every commit — to non-production remotes — and check what the first push in a repository triggers.** Once committing, pushing is included. Never extends to production, and a main branch that auto-deploys *is* production. | A deploy remote found two commits behind: "remotes drifting behind is silent risk." And, from the other direction, the common setup in which a push to the main branch is itself the production deploy. |
+| **Push after every commit — to private non-production remotes — and check what the first push in a repository triggers and who can see the remote.** Once committing, pushing is included. Never extends to production or to a publicly visible remote, and a main branch that auto-deploys *is* production. | A deploy remote found two commits behind: "remotes drifting behind is silent risk." And, from the other direction, the common setup in which a push to the main branch is itself the production deploy. |
 | **Guards pause; they never refuse.** A ceiling or budget may stop and ask once, then follows the human's answer. | First version of the 750k ceiling refused every prompt. The owner rejected that on principle: a guard may ask, but the decision stays with the human. |
 
 ### Guardrail integrity
@@ -602,7 +603,7 @@ A long session accumulates context; every call re-reads all of it; eventually it
 4. **Update project docs** — only those whose content actually changed. Missing standard files are flagged, not created.
 5. **Write a session summary** to `cache/sessions/YYYY-MM-DD-HHMM-<slug>.md`, with front-matter (`date`, `anchor`, `previous`, `chain`, `open-threads`) and a body that must be *reseedable*: a fresh session reading only this file plus the project docs can resume.
 6. **Memory pass** — update project memory; capture feedback given during the window.
-7. **Commit and push** the doc files only (never `cache/`, never unrelated changes, never a production branch). The push goes straight to the main branch of non-production remotes, with no pull request. That is deliberate for a one-person project, where the docs are the owner's own notes; in a team repository, change this step to open a pull request instead.
+7. **Commit and push** the doc files only (never `cache/`, never unrelated changes, never a production branch). The push goes straight to the main branch of private non-production remotes, with no pull request; a publicly visible remote is held for the owner's word. That is deliberate for a one-person project, where the docs are the owner's own notes; in a team repository, change this step to open a pull request instead.
 8. **Emit a compact prompt** for you to paste into `/compact`. The model cannot run `/compact` itself and must never claim it did.
 9. **Chat report** — what changed, plus a "Review before compacting" printout of open threads and next steps.
 
@@ -644,7 +645,7 @@ What makes it safe to leave running:
 - **You can watch it.** Each side tells its own user, every turn, what it read and what it answered, and `comms.py log` prints a one-line-per-message digest of the whole exchange.
 - **It keeps listening after a conclusion.** A conclusion is often a plan that needs your decision. Both sides wait on; you answer in either session and the work continues there. It ends when you say it is over or after an idle limit.
 - **One main chat.** The session where you started the exchange is main: the other agent sends its questions there instead of asking you, and main passes on what you decide, including which files the other agent may edit inside the project. You can still steer the other chat directly. A push, a deploy, a rules change or a settings change does not travel that way: it needs your word given directly to the agent that does it, or a named approval (next point).
-- **Named approvals, if you want fewer pastes.** A session can carry a short list of approvals that may be relayed (`commit`, `push`, `apply-rules`, `pin`, `release`). You grant the list to each side once, in the join line; after that, "approve push" said in either session is passed on, tied to the agreed result and its target, checked by the other side against its own grant, and usable once. Production deploys, making something public for the first time, settings, hooks, installs and deletions are never relayable. In live tests a relayed `commit` and a relayed `push` to a private repository both worked end to end. The receiving tool's own approval review still has the last word: one refused a push that had been described to it, wrongly, as going to a public repository. Describe a destination from a check, not from its name. What this rests on: the receiving agent trusts the relaying one. Two optional hooks in `hooks/approval/` narrow that. The gate blocks the relay unless your latest typed message is exactly `approve <keyword>`: no key, no password, one settings entry. Signed tokens let the receiving side verify for itself. Both stop a relay nobody typed, not a deliberate attack on the mechanism; a real boundary for a push is on the git host. The gate depends on the tool recording whether a message was typed by a person. Claude Code's transcript does, in an undocumented field; check what your second tool records before building one there.
+- **Named approvals, if you want fewer pastes.** A session can carry a short list of approvals that may be relayed (`commit` and `push`, nothing else). You grant the list to each side once, in the join line; after that, "approve push" said in either session is passed on, tied to the agreed result and its target, checked by the other side against its own grant, and usable once. Production deploys, making something public for the first time, rules files, settings, hooks, installs and deletions are never relayable. In live tests a relayed `commit` and a relayed `push` to a private repository both worked end to end. The receiving tool's own approval review still has the last word: one refused a push that had been described to it, wrongly, as going to a public repository. Describe a destination from a check, not from its name. What this rests on: the receiving agent trusts the relaying one. Two optional hooks in `hooks/approval/` narrow that. The gate blocks the relay unless your latest typed message is exactly `approve <keyword>`: no key, no password, one settings entry. Signed tokens let the receiving side verify for itself. Both stop a relay nobody typed, not a deliberate attack on the mechanism; a real boundary for a push is on the git host. The gate depends on the tool recording whether a message was typed by a person. Claude Code's transcript does, in an undocumented field; check what your second tool records before building one there.
 
 Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's), commission (one side requests and reviews, the other produces, and nobody accepts a picture without opening it) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed, and its first run between the two tools found five more defects in a release candidate, one of them in the exchange script itself.
 
@@ -688,7 +689,7 @@ Three lists, each with a distinct purpose.
 ]
 ```
 
-**`allow` — routine, read-mostly, scoped by category.** `ls`, `grep`, `find`, `jq`, `git status|diff|log|show`, a specific database file via `sqlite3`, specific documentation domains for web fetch, specific read-only MCP tools.
+**`allow` — routine, read-mostly, scoped by category.** `ls`, `grep`, `find`, `jq`, `git status|diff|log|show`, a specific database file opened read-only (`sqlite3 -readonly -safe`), specific documentation domains for web fetch, specific read-only MCP tools. Check that a pattern really is observational before it goes here: `git branch *` can delete and rename branches, and a plain `sqlite3 <file> *` can write and run shell commands.
 
 The design rules, all learned the hard way (Part 4.4):
 
@@ -1283,7 +1284,7 @@ Copy the files of this repository into place, `git init`, commit. Keep your copy
 
 Start from the three files in Appendix A, then edit before deploying:
 
-1. **Choose your approval rule.** If this is a new harness, replace the "Autonomy — What Needs a Go" section of `rules/shared.md` with the strict "discuss first" section in Appendix H.1. Move to the tiers later, one at a time, when you have evidence (Part 2.8).
+1. **Choose your approval rule.** If this is a new harness, replace the "Autonomy — What Needs a Go" section of `rules/shared.md` with the strict "discuss first" section in Appendix H.1. Leave the "Reserved Actions" section after it in place: it holds the actions that always need your word and the push rules, whichever variant you use. Move to the tiers later, one at a time, when you have evidence (Part 2.8).
 2. **Delete what you will not maintain.** If you do not orchestrate subagents, cut "Agentic Work Guidelines" down to the three lines suggested at the end of Part 2.15.
 3. **Keep `shared.md` tool-neutral** — roles, not model names; no machine paths. Put the model mapping for your plan's tiers in `rules/host-claude.md`, and anything true only of this machine in `rules/local.md`.
 4. **Replace the personal lines** in "Working With the User" with your own preferences, or delete them.
@@ -1478,7 +1479,7 @@ journal entry in the harness repo: what changed and why
 7. **The `@AGENTS.md` import was adopted from the documentation.** Verify it in your version with acceptance test 18 before relying on it.
 8. **Fixed prompt overhead is unmanaged.** The second usage analysis found that the fixed floor — system prompt, tool schemas, plugin and connector descriptions, rules, memory index — was about 30% of all context re-reads. Every connector and plugin you enable is paid for on every call, in every project. Enable per project, not globally; that is also the least-privilege answer. The global rules themselves grew from about 20 KB to about 26 KB in the rewrite; that is the price of moving the learned rules out of memory, and a reason to keep pruning.
 9. **Two tools means a coupling.** A change to the shared file is not live for the second tool until its side re-renders, and the shared file has a byte budget set by the other tool's limit. Nothing reminds you; the weekly check should cover both sides.
-10. **A hook's debug mode can leak.** The guard's debug option writes the hook's environment and the first few hundred characters of each tool input to its log, and that environment included a session token. A debug switch on a security-adjacent script should log named fields, never the whole environment. Found during the November 2026 review; not yet fixed in the original, and worth checking in anything you copy.
+10. **A hook's debug mode can leak.** The guard's debug option writes the hook's environment and the first few hundred characters of each tool input to its log, and that environment included a session token. A debug switch on a security-adjacent script should log named fields, never the whole environment. Found during the November 2026 review and fixed in the original after it: debug now logs a short list of named fields. Worth checking in anything you copy.
 11. **Hook messages are instructions.** A block message describing an older model policy stayed in the guard for weeks after the rules had changed, until an external review caught it. The messages a hook prints are text the model acts on; review them whenever the rules change.
 
 ## 11.4 Principles to hold on to when you change things
@@ -1560,12 +1561,12 @@ Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; A
   "hooks": {
     "PreToolUse": [
       { "matcher": ".*",
-        "hooks": [ { "type": "command", "command": "python3 /Users/you/claude-harness/hooks/guard.py", "timeout": 10 } ] }
+        "hooks": [ { "type": "command", "command": "[ -f /Users/you/claude-harness/hooks/guard.py ] || exit 0; exec python3 /Users/you/claude-harness/hooks/guard.py", "timeout": 10 } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [
           { "type": "command", "command": "~/.claude/hooks/kill-escalation.sh" },
-          { "type": "command", "command": "python3 /Users/you/claude-harness/hooks/context_guard.py", "timeout": 10 }
+          { "type": "command", "command": "[ -f /Users/you/claude-harness/hooks/context_guard.py ] || exit 0; exec python3 /Users/you/claude-harness/hooks/context_guard.py", "timeout": 10 }
       ] }
     ],
     "PermissionRequest": [ { "hooks": [ { "type": "command", "command": "~/.claude/hooks/escalation.sh" } ] } ],
@@ -1596,8 +1597,8 @@ A per-project `.claude/settings.local.json` in the original then adds that proje
   "permissions": {
     "allow": [
       "Bash(ls *)", "Bash(find *)", "Bash(grep *)", "Bash(jq *)", "Bash(file *)", "Bash(du -sh *)",
-      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git branch *)", "Bash(git show *)",
-      "Bash(sqlite3 /path/to/project/db/app.db *)",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git branch --show-current)", "Bash(git branch -a)", "Bash(git branch -vv)", "Bash(git show *)",
+      "Bash(sqlite3 -readonly -safe /path/to/project/db/app.db *)",
       "WebSearch",
       "WebFetch(domain:docs.example.com)"
     ],
@@ -1621,7 +1622,7 @@ Two things that are not part of the harness as installed, but that you may want.
 
 ### H.1 The strict "discuss first" section
 
-The approval rule the original ran for its first year. For a new harness, use it **in place of** the "Autonomy — What Needs a Go" section of `rules/shared.md`, including the three bullets at its end. Part 2.8 explains when and how to loosen it.
+The approval rule the original ran for its first year. For a new harness, use it **in place of** the "Autonomy — What Needs a Go" section of `rules/shared.md`, including the three bullets at its end. Leave the "Reserved Actions" section that follows it in place: it holds the per-instance list, the push check and the force-push rule, and it applies under either variant. Part 2.8 explains when and how to loosen it.
 
 ````markdown
 ## Questions, Problems, and Actions
@@ -1644,7 +1645,7 @@ This applies to everything: questions, bug reports, feature ideas, design observ
 
 - **Consent is only an explicit go** — "yes", "do it", "build it", "apply", "go ahead". A reply that is a question, a "maybe", a musing, or a refinement of the idea is DISCUSSION: answer it and ask again. Never infer a yes from engagement or enthusiasm. Momentum in a fast session is not consent.
 - **When in doubt between asking and acting, ask.** Asking for a go is never unwelcome. This includes read-only investigation: when I flag or observe something, respond and discuss; touch tools only after I ask.
-- **Two gates, never merged.** The CODE gate: no code without my go; that go covers the dev loop (commit, push the main branch, deploy to dev, verify). The PRODUCTION gate: anything that changes what production runs — a production branch push, a production deploy, a production config, DNS or firewall change — needs my explicit word for that specific action, every time. "Build it" is not "ship it".
+- **Two gates, never merged.** The CODE gate: no code without my go; that go covers the edits and their tests, nothing more. Ask again before committing, before pushing and before deploying to dev. The PRODUCTION gate: anything that changes what production runs — a production branch push, a production deploy, a production config, DNS or firewall change — needs my explicit word for that specific action, every time. "Build it" is not "ship it".
 ````
 
 ### H.2 A second tool's half
@@ -1697,7 +1698,7 @@ A starting point for Part 9, to be placed at `/Library/Application Support/Claud
 
     "allow": [
       "Bash(ls *)", "Bash(grep *)", "Bash(find *)", "Bash(file *)", "Bash(wc *)",
-      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git branch *)",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git branch --show-current)", "Bash(git branch -a)", "Bash(git branch -vv)",
       "WebFetch(domain:code.claude.com)"
     ]
   },

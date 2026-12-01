@@ -15,7 +15,8 @@ and the SDK-driven scheduled tasks alike.
 
 Log of every decision: `~/.claude/hooks/state/guard.log`
 (`ENFORCE` = blocked, `WARN` = would have blocked, `NUDGE` = context line injected,
-`DEBUG` = raw hook input, only while `"debug": true`).
+`DEBUG` = subagent flag, agent id, hook event and tool name, only while `"debug": true`).
+The guard creates the state directory 0700 and the log 0600; existing ones keep their mode.
 
 ## Rules
 
@@ -49,9 +50,13 @@ and the per-agent `reread` state depend on this.
 
 `install.py` writes each hook command as `[ -f PATH ] || exit 0; exec python3 PATH`
 (PATH shell-quoted), so a moved or deleted checkout allows tool calls instead of
-blocking them all. It recognises entries from earlier installs by script name
-(`guard.py` and `context_guard.py` as whole file names, so `bash-guard.py` is left
-alone), prints every entry it replaces or removes, creates `settings.json` if it is
+blocking them all. An entry is its own only if the command runs this checkout's
+`guard.py` or `context_guard.py` (the same resolved path, in that form or an older bare
+`python3 PATH`, quoted or not); install replaces those and remove deletes them, and every
+other entry is left exactly as it was. Hooks from another tool or another path that use
+the same script names stay in place, and their count is printed. After moving the
+checkout, entries pointing at the old location are not removed by the installer and must
+be deleted by hand. It prints every entry it replaces or removes, creates `settings.json` if it is
 missing, and writes it atomically. A backup is never overwritten: a second run in the
 same second gets a `.1` suffix. A symlinked `settings.json` is written through, so the
 link stays a link.

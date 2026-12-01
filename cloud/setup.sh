@@ -7,6 +7,8 @@
 # whoever controls this URL controls the agent's standing instructions.
 # Set HARNESS_RULES_SHA256 to the expected checksum and the file is installed
 # only if it matches. The host must be on the environment's network allowlist.
+# The URL must be readable without a login: the raw URL of a private repository
+# is not. For a copy already inside the container, use its file:// path.
 
 set -euo pipefail
 

@@ -27,6 +27,9 @@ The gate is the one to start with. The signed tokens add nothing on this side on
   written literally.
 - **Ignores** every other command, including `gh pr review --approve` and messages that only mention
   `--approve` in their text.
+- **Flag spellings.** The gate recognises `--approve` and every prefix of it down to `--ap`, each also
+  as `<flag>=<keyword>`. The helper refuses abbreviated options, so only the full flag creates an
+  approval.
 - A typed approval is not spent by the gate: it stays usable until the owner types something else or
   30 minutes pass. Single use is enforced on the receiving side by `comms.py approved` and `done`.
 - Every pass and every block writes one line to `~/.claude/hooks/state/approval.log`.
@@ -88,12 +91,13 @@ hook event as a typed one, but its transcript record says so, and no token is wr
    ~/claude-harness/hooks/approval/approval_keygen.sh --passphrase
    ```
 
-2. Add the hook to `~/.claude/settings.json`, in the `UserPromptSubmit` list. The timeout is longer than
-   usual because of the passphrase dialog:
+2. Add the hook to `~/.claude/settings.json`, as an entry in the `UserPromptSubmit` list (if the list
+   already has an entry, its inner object can go into that entry's `hooks` array instead). The timeout
+   is longer than usual because of the passphrase dialog:
 
    ```json
-   {"type": "command", "timeout": 90,
-    "command": "[ -f ~/claude-harness/hooks/approval/approve_capture.py ] || exit 0; exec python3 ~/claude-harness/hooks/approval/approve_capture.py"}
+   {"hooks": [{"type": "command", "timeout": 90,
+     "command": "[ -f ~/claude-harness/hooks/approval/approve_capture.py ] || exit 0; exec python3 ~/claude-harness/hooks/approval/approve_capture.py"}]}
    ```
 
 3. Test in a new session: type `approve test`. Expect a line of context naming a token file. Then:

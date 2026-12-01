@@ -343,6 +343,40 @@ class GuardTests(Base):
         self.assertEqual(self.guard({"file_path": "/tmp/a/foo/x.pdf"})[0], 0)
         self.assertEqual(self.guard({"file_path": "/tmp/a/foobar.pdf"})[0], 2)
 
+    def test_debug_logs_named_fields_only(self):
+        self.write_conf(dict(CONF, debug=True))
+        self.env["CLAUDE_FAKE_TOKEN"] = "tok-1234567890"
+        marker = "MARKER-5f1c-not-for-the-log"
+        for tool, inp in (("Bash", {"command": f"echo {marker}"}),
+                          ("Write", {"file_path": os.path.join(self.tmp, "w.txt"), "content": marker})):
+            body = json.loads(self.payload(tool, inp))
+            body["hook_event_name"] = "PreToolUse"
+            self.assertEqual(self.run_script("guard.py", json.dumps(body)).returncode, 0)
+        log = self.guard_log()
+        self.assertIn("DEBUG is_sub=False agent=sess1 event=PreToolUse tool=Bash\n", log)
+        self.assertIn("DEBUG is_sub=False agent=sess1 event=PreToolUse tool=Write\n", log)
+        for secret in ("tok-1234567890", "CLAUDE_FAKE_TOKEN", marker, "w.txt"):
+            self.assertNotIn(secret, log)
+
+    def test_new_log_and_state_dir_are_private(self):
+        self.write_conf(dict(CONF, debug=True))
+        self.assertEqual(self.guard({"command": "echo hi"}, tool="Bash")[0], 0)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.state, "guard.log")).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o700)
+
+    def test_existing_log_mode_unchanged(self):
+        os.makedirs(self.state)
+        os.chmod(self.state, 0o755)
+        log = os.path.join(self.state, "guard.log")
+        with open(log, "w") as f:
+            f.write("old\n")
+        os.chmod(log, 0o644)
+        self.write_conf(dict(CONF, debug=True))
+        self.assertEqual(self.guard({"command": "echo hi"}, tool="Bash")[0], 0)
+        self.assertIn("DEBUG", self.guard_log())
+        self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o755)
+
 
 class ContextGuardTests(Base):
     def transcript(self, ctx):
@@ -412,10 +446,13 @@ class InstallerTests(Base):
     def settings_path(self):
         return os.path.join(self.home, ".claude", "settings.json")
 
-    def install(self, *args, hookdir=None):
+    def run_install(self, *args, hookdir=None):
         hookdir = hookdir or self.hookdir
-        p = subprocess.run([sys.executable, os.path.join(hookdir, "install.py"), *args],
-                           capture_output=True, text=True, env=self.env, timeout=30)
+        return subprocess.run([sys.executable, os.path.join(hookdir, "install.py"), *args],
+                              capture_output=True, text=True, env=self.env, timeout=30)
+
+    def install(self, *args, hookdir=None):
+        p = self.run_install(*args, hookdir=hookdir)
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout
 
@@ -469,7 +506,52 @@ class InstallerTests(Base):
         self.assertIn("nothing to remove", out)
         self.assertFalse(os.path.exists(self.settings_path()))
 
-    def test_unrelated_preserved_and_stale_replaced(self):
+    BAD_ARGS = ((("--help",), 0), (("-h",), 0), (("--dry-run",), 2), (("--remove", "--remove"), 2),
+                (("--remove", "--help"), 2))
+
+    def test_help_and_bad_arguments_create_no_settings(self):
+        for args, rc in self.BAD_ARGS:
+            p = self.run_install(*args)
+            self.assertEqual(p.returncode, rc, args)
+            self.assertIn("usage: install.py", p.stdout if rc == 0 else p.stderr, args)
+            self.assertFalse(os.path.exists(os.path.join(self.home, ".claude")), args)
+
+    def test_help_and_bad_arguments_leave_settings_unchanged(self):
+        self.seed({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}]}})
+        with open(self.settings_path(), "rb") as f:
+            before = f.read()
+        for args, rc in self.BAD_ARGS:
+            p = self.run_install(*args)
+            self.assertEqual(p.returncode, rc, args)
+            self.assertNotIn("installed", p.stdout, args)
+            with open(self.settings_path(), "rb") as f:
+                self.assertEqual(f.read(), before, args)
+        self.assertEqual(glob.glob(self.settings_path() + ".backup.*"), [])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.home, ".claude"))), ["settings.json"])
+
+    def test_foreign_same_name_hooks_survive_install_and_remove(self):
+        seeded = {"hooks": {
+            "PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "python3 /elsewhere/guard.py"}]}],
+            "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "python3 /elsewhere/context_guard.py"}]}],
+        }}
+        self.seed(seeded)
+        ours_pre, ours_ups = hook_command(self.hookdir, "guard.py"), hook_command(self.hookdir, "context_guard.py")
+        for _ in range(2):
+            out = self.install()
+            self.assertNotIn("replaced: python3 /elsewhere", out)
+            notice = [line for line in out.splitlines() if line.startswith("left in place: ")]
+            self.assertEqual(len(notice), 1, out)
+            self.assertIn("left in place: 2 ", notice[0])
+            self.assertNotIn("/elsewhere", notice[0])
+            s = self.settings()
+            self.assertEqual(self.commands(s, "PreToolUse"), ["python3 /elsewhere/guard.py", ours_pre])
+            self.assertEqual(self.commands(s, "UserPromptSubmit"), ["python3 /elsewhere/context_guard.py", ours_ups])
+        out = self.install("--remove")
+        self.assertEqual(out.count("removed: "), 2, out)
+        self.assertIn("left in place: 2 ", out)
+        self.assertEqual(self.settings(), seeded)
+
+    def test_unrelated_preserved_and_old_path_left_in_place(self):
         self.seed({
             "permissions": {"allow": ["Bash(ls:*)"]},
             "hooks": {
@@ -483,24 +565,31 @@ class InstallerTests(Base):
                 ]}],
             },
         })
-        self.install()
+        old_pre = {"matcher": ".*", "hooks": [{"type": "command", "command": "python3 /old/path/hooks/guard.py", "timeout": 10}]}
+        old_ups = {"type": "command", "command": "python3 /old/path/hooks/context_guard.py", "timeout": 10}
+        out = self.install()
+        self.assertIn("left in place: 2 ", out)
+        self.assertEqual(out.count("replaced: "), 0, out)
         s = self.settings()
         pre, ups = self.commands(s, "PreToolUse"), self.commands(s, "UserPromptSubmit")
         self.assertEqual(s["permissions"], {"allow": ["Bash(ls:*)"]})
         self.assertIn("echo pre", pre)
         self.assertIn("echo ups", ups)
-        self.assertEqual(len(pre), 2)
-        self.assertEqual(len(ups), 2)
-        self.assertFalse(any("/old/path" in c for c in pre + ups))
+        self.assertEqual(len(pre), 3)
+        self.assertEqual(len(ups), 3)
+        self.assertEqual(s["hooks"]["PreToolUse"][1], old_pre)  # another checkout's entry: removed by hand
+        self.assertEqual(s["hooks"]["UserPromptSubmit"][0]["hooks"][1], old_ups)
         self.assertEqual(stat.S_IMODE(os.stat(self.settings_path()).st_mode), 0o600)
         self.install()
         s = self.settings()
-        self.assertEqual(len(self.commands(s, "PreToolUse")), 2)
-        self.assertEqual(len(self.commands(s, "UserPromptSubmit")), 2)
+        self.assertEqual(len(self.commands(s, "PreToolUse")), 3)
+        self.assertEqual(len(self.commands(s, "UserPromptSubmit")), 3)
         self.install("--remove")
         s = self.settings()
-        self.assertEqual(s["hooks"]["PreToolUse"], [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}])
-        self.assertEqual(s["hooks"]["UserPromptSubmit"], [{"hooks": [{"type": "command", "command": "echo ups"}]}])
+        self.assertEqual(s["hooks"]["PreToolUse"],
+                         [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}, old_pre])
+        self.assertEqual(s["hooks"]["UserPromptSubmit"],
+                         [{"hooks": [{"type": "command", "command": "echo ups"}, old_ups]}])
 
     def test_matchers_keep_guard_and_context_apart(self):
         spec = importlib.util.spec_from_file_location("install_under_test", os.path.join(SRC, "install.py"))
@@ -537,11 +626,32 @@ class InstallerTests(Base):
         for script, pattern in (("guard.py", mod.GUARD_RE), ("context_guard.py", mod.CTX_RE)):
             for other in self.lookalikes(script):
                 self.assertFalse(pattern.search(other), other)
-            for ours in (f"python3 /old/hooks/{script}", f"python3 /old/hooks/{script}; echo done",
-                         f"[ -f '/p/{script}' ] || exit 0; exec python3 '/p/{script}'",
-                         f"[ -f /p/{script} ] || exit 0; exec python3 /p/{script}",
-                         f'python3 "/p q/{script}"', f"python3\t/p/{script}\n"):
-                self.assertTrue(pattern.search(ours), ours)
+
+    def test_only_this_checkouts_scripts_are_ours(self):
+        spec = importlib.util.spec_from_file_location("install_under_test", os.path.join(SRC, "install.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # import only: main() is not called
+        link = os.path.join(self.tmp, "linked")
+        os.symlink(SRC, link)
+        for script, mine in (("guard.py", mod.GUARD_PATH), ("context_guard.py", mod.CTX_PATH)):
+            here = os.path.join(SRC, script)
+            via_link = os.path.join(link, script)
+            for p in (here, via_link):
+                q = shlex.quote(p)
+                for ours in (f"python3 {p}", f"python3 '{p}'", f'python3 "{p}"', f"python3\t{p}\n",
+                             f"[ -f '{p}' ] || exit 0; exec python3 '{p}'",
+                             f"[ -f {p} ] || exit 0; exec python3 {p}", mod.command_for(p),
+                             f"[ -f {q} ] || exit 0; exec python3 {q}"):
+                    self.assertTrue(mod.ours(ours, mine), ours)
+            other_script = "context_guard.py" if script == "guard.py" else "guard.py"
+            for other in (f"python3 /old/hooks/{script}", f"python3 /elsewhere/{script}",
+                          f"python3 {here}; echo done", f"python3 {here} --strict",
+                          f"[ -f '/p/{script}' ] || exit 0; exec python3 '/p/{script}'",
+                          f"[ -f /p/{script} ] || exit 0; exec python3 {here}",
+                          f'python3 "/p q/{script}"', f"python3\t/p/{script}\n", f"python3 {script}",
+                          f"python {here}", f"sh {here}", f"python3 {os.path.join(SRC, other_script)}",
+                          f"python3 '{here}", "", "echo unrelated"):
+                self.assertFalse(mod.ours(other, mine), other)
 
     def test_suffixed_lookalike_hooks_survive_install_and_remove(self):
         pre_others = self.lookalikes("guard.py")
@@ -574,21 +684,20 @@ class InstallerTests(Base):
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": c} for c in others + stale_ups]}],
         }})
         out = self.install()
-        for c in stale_pre + stale_ups:
-            self.assertIn(f"replaced: {c}\n", out)
-        self.assertEqual(out.count("replaced: "), 3)
+        self.assertEqual(out.count("replaced: "), 0, out)  # other checkouts' entries are not ours
+        self.assertIn("left in place: 3 ", out)
         s = self.settings()
         pre, ups = self.commands(s, "PreToolUse"), self.commands(s, "UserPromptSubmit")
-        self.assertEqual(pre, others + [hook_command(self.hookdir, "guard.py")])
-        self.assertEqual(ups, others + [hook_command(self.hookdir, "context_guard.py")])
+        self.assertEqual(pre, others + stale_pre + [hook_command(self.hookdir, "guard.py")])
+        self.assertEqual(ups, others + stale_ups + [hook_command(self.hookdir, "context_guard.py")])
         out = self.install()
         self.assertEqual(out.count("replaced: "), 2)  # our own two entries, replaced in place
         self.assertEqual(self.commands(self.settings(), "PreToolUse"), pre)
         out = self.install("--remove")
         self.assertEqual(out.count("removed: "), 2)
         s = self.settings()
-        self.assertEqual(self.commands(s, "PreToolUse"), others)
-        self.assertEqual(self.commands(s, "UserPromptSubmit"), others)
+        self.assertEqual(self.commands(s, "PreToolUse"), others + stale_pre)
+        self.assertEqual(self.commands(s, "UserPromptSubmit"), others + stale_ups)
 
     def load_installer(self):
         with mock.patch.dict(os.environ, {"HOME": self.home}):

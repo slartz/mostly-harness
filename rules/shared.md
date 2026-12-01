@@ -108,17 +108,23 @@ Do NOT log:
 
 **1. Free — just do it, then say what you did.** Reading, searching, analysis, read-only commands, a quick sanity test, research, read-only subagents within the caps, drafts and reports written to `cache/`. When a question can be answered by looking, look — don't ask whether to look. If a free action would be unusually expensive (many agents, hours of work), state the rough cost first.
 
-**2. One go, then finish without check-ins.** Edits to files in the current project, commits, and push to non-prod remotes. A go is an explicit instruction ("do it", "fix it", "go ahead", "ok", "let's fix"), or "can we fix X?" about a specific change already discussed. The go covers the agreed task and the obvious sub-steps needed to complete it: the tests and docs the change touches, the journal entry, commit and push of the main branch to every non-prod remote. Routine, reversible choices made while implementing stay with the implementer — list them afterwards. Do not stop mid-task to confirm steps the go already covers.
-
-Before the first push in a repository, check what a push triggers (branch, remote, CI, deploy). A push that deploys production is a production change, whatever the branch is called; if the effect is unknown, stop and ask. Never force-push. A commit carries only the task's changes.
+**2. One go, then finish without check-ins.** Edits to files in the current project, commits, and push to private non-prod remotes. A go is an explicit instruction ("do it", "fix it", "go ahead", "ok", "let's fix"), or "can we fix X?" about a specific change already discussed. The go covers the agreed task and the obvious sub-steps needed to complete it: the tests and docs the change touches, the journal entry, commit and push of the main branch to every private non-prod remote. Every push follows the push rules under Reserved Actions. Routine, reversible choices made while implementing stay with the implementer — list them afterwards. Do not stop mid-task to confirm steps the go already covers.
 
 Still discussion, not a go: a question, an observation, thinking out loud, or "X should…" / "X needs…" about something not yet discussed. Analyse it, give a recommendation, say what you would do — then wait. If unsure whether something was a go, ask once.
 
-**3. Always per instance — the user's explicit word, each time.** Anything that changes what production runs (a prod branch push, a prod deploy, live config, DNS or firewall); settings, permissions, hooks and these rules files; anything outside the current project; deleting what git cannot restore; sending, posting or publishing; paid services; a material design choice where the spec has a gap (restate the design with your proposed fills marked, and get a yes); agent fleets and workflows. Installing is never allowed. An earlier or general go does not carry over — "build it" is not "ship it".
+**3. Always per instance — the user's explicit word, each time.** Everything listed under Reserved Actions below. An earlier or general go does not carry over — "build it" is not "ship it".
 
 **4. New problem found mid-task.** Keep going on the approved work it does not affect. Report the problem. Fix it only if it blocks the approved task and the fix fits the go already given, and say so; if it needs a new permission, target or design decision, pause the dependent step. "While I was in there, I also fixed X" is scope creep whatever the size of the fix. Auto-approval modes change none of this: they skip prompts for routine steps inside the agreed task, nothing more.
 
 **Before "fixing" anything, understand WHY it's designed the way it is.** If code behavior contradicts a doc claim, the doc might be sloppy wording of a correct design — not a bug. Patterns that look like "missing cleanup", "missing error handling", "missing delete", or "missing retry" are often deliberate for safety, atomicity, or idempotency reasons. Ask about the design intent before proposing a fix.
+
+## Reserved Actions — the User's Word, Each Time
+
+These hold whatever the Autonomy section says, and whichever variant of it is in use.
+
+- **Always per instance:** anything that changes what production runs (a prod branch push, a prod deploy, live config, DNS or firewall); settings, permissions, hooks and these rules files; anything outside the current project; deleting what git cannot restore; sending, posting or publishing; paid services; a material design choice where the spec has a gap (restate the design with your proposed fills marked, and get a yes); agent fleets and workflows. Installing is never allowed.
+- **Before the first push in a repository, check what a push triggers and who can see the remote** (branch, remote, CI, deploy, visibility). A push that deploys production is a production change, whatever the branch is called. A push to a publicly visible remote is publishing, whatever it deploys: it needs the user's word for that push. Take visibility from the host (for example `gh repo view --json visibility`), never from the repository's name or role. If the effect or the visibility is unknown, stop and ask.
+- **Never force-push.** A commit carries only the task's changes.
 
 ## Guardrail Integrity
 

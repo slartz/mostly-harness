@@ -958,6 +958,32 @@ class ApprovalTests(Base):
         self.assertEqual(self.snapshot(no_final), before)
         self.assertEqual(self.names(no_final), ["001-a.md"])
 
+    def test_abbreviated_options_refused_with_nothing_written(self):
+        s = self.agreed_session()
+        before = self.snapshot(s)
+        for flag in ("--ap", "--app", "--appr", "--appro", "--approv"):
+            for extra in ([flag, "deploy"], [flag + "=deploy"]):
+                with self.subTest(extra=extra):
+                    r = self.owner_approve(s, *(extra + ["--target", "rev 1"]))
+                    self.assert_refused(s, r, "unrecognized arguments")
+        for cmd in (["owner", s, "--agent", "a", "--open", "0", "--approve", "deploy", "--tar", "rev 1"],
+                    ["owner", s, "--ag", "a", "--open", "0", "--approve", "deploy", "--target", "rev 1"],
+                    ["status", s, "--js"],
+                    ["init", "--proj", self.project, "--topic", "t2", "--agent", "a", "--peer", "b",
+                     "--mode", "review"]):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(run(*cmd, stdin="Owner approves.\n").returncode, 2)
+        self.assertEqual(self.snapshot(s), before)
+        self.assertEqual(self.approved(s), (1, "not approved: no approval"))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.project, "cache", "agentcomms"))),
+                         [os.path.basename(s)])
+        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.owner_approve(s, "--approve=deploy", "--target=rev 2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        comms.grant(s, "b", "deploy")
+        self.assertEqual(self.approved(s), (0, "approved: 5 target: rev 2 token: none"))
+
     def test_approve_needs_agreement_not_just_final(self):
         s = self.session(relayable="deploy")
         post(s, "a", "propose", 1, "x")

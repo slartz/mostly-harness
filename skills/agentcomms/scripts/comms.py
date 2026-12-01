@@ -836,6 +836,10 @@ def format_status(st):
 # ---------------------------------------------------------------- CLI
 
 class _Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        kwargs["allow_abbrev"] = False
+        argparse.ArgumentParser.__init__(self, *args, **kwargs)
+
     def error(self, message):
         print("comms: error: %s" % message, file=sys.stderr)
         sys.exit(2)

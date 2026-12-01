@@ -17,6 +17,15 @@ GATE = os.path.abspath(os.path.join(HERE, "..", "hooks", "approval", "approve_ga
 SID = "sess-1234_abcd"
 COMMS = "python3 /x/skills/agentcomms/scripts/comms.py"
 OWNER_CMD = COMMS + ' owner S1 --agent claude --open 0 --summary "relay" --approve push --target abc1234'
+FLAG_SPELLINGS = ["--ap", "--app", "--appr", "--appro", "--approv", "--approve"]
+
+
+def spelled_cmds(keyword="push"):
+    cmds = []
+    for flag in FLAG_SPELLINGS:
+        for sep in (" ", "="):
+            cmds.append(OWNER_CMD.replace("--approve push", flag + sep + keyword))
+    return cmds
 
 
 def ts(delta=timedelta()):
@@ -110,6 +119,12 @@ class GateTest(unittest.TestCase):
             ("Bash", heredoc.replace("<<'EOF'", '<<"EOF"')),
             ("Bash", heredoc.replace("<<'EOF'", "<<-EOF").replace("\nEOF\n", "\n\t\tEOF\n")),
             ("Bash", COMMS + ' post S1 --agent claude --summary "relay --approve push later"'),
+            ("Bash", "gh pr review 12 --approve --body ok"),
+            ("Bash", "terraform apply -auto-approve"),
+            ("Bash", "chown owner f && tool --apply push"),
+            ("Bash", COMMS + " owner S1 --agent claude --approver push --target x"),
+            ("Bash", COMMS + " owner S1 --agent claude --a push --target x"),
+            ("Bash", COMMS + ' post S1 --agent claude --summary "relay --ap push later"'),
         ]
         for tool, cmd in cases:
             with self.subTest(cmd=cmd):
@@ -236,6 +251,26 @@ class GateTest(unittest.TestCase):
             COMMS + " owner S1 --approve Push --target x",
         ]
         for cmd in cmds:
+            with self.subTest(cmd=cmd):
+                self.assert_blocked(self.run_gate(cmd), "literally")
+
+    def test_every_flag_spelling_is_gated(self):
+        cmds = spelled_cmds()
+        self.assertEqual(len(cmds), 12)
+        for text in ["looks good, but hold off on pushing for now", "approve commit"]:
+            self.write([user(text)])
+            for cmd in cmds:
+                with self.subTest(text=text, cmd=cmd):
+                    self.assert_blocked(self.run_gate(cmd), 'is not "approve push"')
+        self.write([user("ok", delta=timedelta(minutes=-5)), user("approve push")])
+        for cmd in cmds:
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(self.run_gate(cmd))
+
+    def test_abbreviated_flag_needs_literal_keyword(self):
+        self.write([user("approve push")])
+        for cmd in spelled_cmds('"$K"') + spelled_cmds("Push") + [COMMS + " owner S1 --target x --appr",
+                                                                  COMMS + " owner S1 --ap= --target x"]:
             with self.subTest(cmd=cmd):
                 self.assert_blocked(self.run_gate(cmd), "literally")
 

@@ -8,7 +8,8 @@ description: >-
   journal/docs at the end of a work stretch. Updates JOURNAL, REQUIREMENTS,
   DESIGN, BACKLOG, TESTS, SECURITY, AGENTS, RUNBOOK (as applicable), writes a
   reseed summary to cache/sessions/, updates persistent memory, commits the doc
-  updates and pushes them to non-production remotes (unless told not to), and
+  updates and pushes them to private non-production remotes (unless told not
+  to), and
   emits a copy-paste /compact prompt. Do NOT use for a plain "commit this"
   request, and do not run /compact yourself.
 ---
@@ -158,10 +159,13 @@ Update the MEMORY.md index. Skip silently if nothing durable emerged.
 Unless told not to: stage **only the doc files updated in step 4** (plus the
 `.gitignore` edit if made — never `cache/`, never unrelated pre-existing
 changes), commit as `docs: savepoint YYYY-MM-DD <slug>`, and push to all
-non-production remotes. Before the first push in a repository, check what a
-push triggers (branch, remote, CI, deploy): if it deploys production or the
-effect is unknown, commit only and say the push was held. Never a prod branch,
-never a force-push, per standing rules.
+private non-production remotes. Before the first push in a repository, check
+what a push triggers and who can see the remote (branch, remote, CI, deploy,
+visibility; take visibility from the host, for example
+`gh repo view --json visibility`, not from the repository's name). If it
+deploys production, the remote is publicly visible, or either is unknown,
+commit only and say the push was held: that push needs the user's word. Never
+a prod branch, never a force-push, per standing rules.
 
 ### 8. Emit the compact prompt (skip in "without compacting" mode)
 

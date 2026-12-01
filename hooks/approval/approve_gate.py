@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook (Bash): block an agentcomms approval relay the owner did not type.
 
-A Bash command is gated when, after heredoc bodies are removed, it has an `--approve` (or
-`--approve=`) token and either a `comms.py` token or an `owner` token. A gated command is
+A Bash command is gated when, after heredoc bodies are removed, it has an `--approve` token
+(or a prefix of it down to `--ap`, which argparse once accepted as an abbreviation; each also
+as `<flag>=`) and either a `comms.py` token or an `owner` token. A gated command is
 allowed only when every keyword is written literally, the call comes from the main session
 (no agent_id), and the owner's latest typed message in the transcript reads exactly
 `approve <keyword>` (normalised as in approve_capture.py) and is at most 30 minutes old.
@@ -33,6 +34,8 @@ MAX_KEYWORD = 64
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 HEREDOC_RE = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|<>()'\"\\]|\\.|'[^'\n]*'|\"[^\"\n]*\")+)")
 TS_RE = re.compile(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)")
+FLAG_PREFIX = "--ap"
+APPROVE_FLAGS = frozenset("--approve"[:n] for n in range(len(FLAG_PREFIX), len("--approve") + 1))
 
 MSG_LITERAL = "Write the approval keyword literally (e.g. --approve push)."
 MSG_SUBAGENT = "An approval can be relayed only by the main session, not by a subagent."
@@ -185,7 +188,7 @@ def tokenize(text):
 
 
 def is_gated(tokens):
-    has_flag = any(t == "--approve" or t.startswith("--approve=") for t in tokens)
+    has_flag = any(t.partition("=")[0] in APPROVE_FLAGS for t in tokens)
     has_target = any(os.path.basename(t) == "comms.py" or t == "owner" for t in tokens)
     return has_flag and has_target
 
@@ -194,14 +197,13 @@ def keywords(tokens):
     """The literal keywords of all --approve flags, or None when any cannot be read."""
     found = []
     for i, t in enumerate(tokens):
-        if t == "--approve":
+        flag, eq, value = t.partition("=")
+        if flag not in APPROVE_FLAGS:
+            continue
+        if not eq:
             if i + 1 >= len(tokens):
                 return None
             value = tokens[i + 1]
-        elif t.startswith("--approve="):
-            value = t[len("--approve="):]
-        else:
-            continue
         for part in value.split(","):
             part = part.strip()
             if len(part) > MAX_KEYWORD or not KEYWORD_RE.fullmatch(part):
@@ -315,7 +317,7 @@ def main():
             return 0
         tool_input = data.get("tool_input")
         cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if not isinstance(cmd, str) or "--approve" not in cmd:
+        if not isinstance(cmd, str) or FLAG_PREFIX not in cmd:
             return 0
         tokens = tokenize(strip_heredocs(cmd))
         if not is_gated(tokens):

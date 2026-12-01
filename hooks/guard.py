@@ -72,8 +72,8 @@ def under(path, prefix):
 
 def log(line):
     try:
-        os.makedirs(STATE, exist_ok=True)
-        with open(LOG, "a") as f:
+        os.makedirs(STATE, mode=0o700, exist_ok=True)
+        with os.fdopen(os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
             f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + line + "\n")
     except Exception:
         pass
@@ -166,8 +166,7 @@ def main():
         transcript = sub_path
     agent = os.path.basename(transcript).replace(".jsonl", "") if transcript else data.get("session_id", "?")
     if conf.get("debug"):
-        env = {k: v[:60] for k, v in os.environ.items() if "CLAUDE" in k.upper() or "AGENT" in k.upper()}
-        log(f"DEBUG is_sub={is_sub} agent={agent} env={json.dumps(env)} " + json.dumps(data)[:600])
+        log(f"DEBUG is_sub={is_sub} agent={agent} event={data.get('hook_event_name', '?')} tool={tool}")
 
     path = inp.get("file_path") or ""
     cmd = inp.get("command") or ""
@@ -296,7 +295,7 @@ def reread_check(conf, agent, tool, path, mtime):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", str(agent)):
         return 0  # no safe state file name (e.g. an odd session_id): skip the check
     try:
-        os.makedirs(STATE, exist_ok=True)
+        os.makedirs(STATE, mode=0o700, exist_ok=True)
         lock = open(os.path.join(STATE, "reread.lock"), "a")
     except Exception:
         return 0

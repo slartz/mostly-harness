@@ -42,7 +42,7 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 
 1. Read Parts 1 and 8 of the guide (ten minutes), then Part 10.
 2. Copy this repository into a private one of your own. It will hold your rules; treat it as configuration.
-3. Edit `rules/` (Part 10.2). For a new harness, replace the autonomy section with the strict "discuss first" variant in Appendix H.1 of the guide.
+3. Edit `rules/` (Part 10.2). For a new harness, replace the autonomy section with the strict "discuss first" variant in Appendix H.1 of the guide, and leave the "Reserved Actions" section after it in place.
 4. Preview, read, deploy:
 
 ```bash
@@ -66,7 +66,13 @@ For Codex, the steps are in [`codex/README.md`](codex/README.md): preview the in
 
 A Claude Code cloud session does not read `~/.claude/CLAUDE.md` from your machine. A cloud environment's setup script can write that file inside the container, and Claude Code then loads it as user-level instructions. [`cloud/setup.sh`](cloud/setup.sh) does that with the rendered file in `dist/`.
 
-Point it at your own copy, and pin it to a commit or tag: whoever controls that URL controls the agent's standing instructions. The approach follows the Claude Code documentation; test it in your environment (`/context` should list the file).
+Three things to get right:
+
+- **Refresh `dist/` first.** After editing `rules/`, run `python3 build.py --dist` and commit `dist/CLAUDE.md`. `--deploy` writes only your local file; the cloud script installs whatever `dist/` holds, so without this step the cloud keeps the rules this repository shipped with.
+- **The URL must be readable from inside the container without a login.** The script downloads the file with `curl`, and the raw URL of a private repository is not readable that way. For a private copy, make the file available inside the container another way (for example a checkout the environment already provisions) and set `HARNESS_RULES_URL` to its `file://` path.
+- **Pin and verify.** Point the URL at your own copy, pin it to a commit or tag, and set `HARNESS_RULES_SHA256`: whoever controls that URL controls the agent's standing instructions.
+
+The approach follows the Claude Code documentation, but this route has not been tested end to end here. Test it in your environment before relying on it (`/context` should list the file).
 
 For Codex Cloud, see the last section of [`codex/README.md`](codex/README.md).
 
