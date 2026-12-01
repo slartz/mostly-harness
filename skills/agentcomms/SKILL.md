@@ -122,9 +122,10 @@ working as they did: any names, no summary, and `wait` without `--after`.
 4. Wait (see Waiting).
 
 **Joiner:** use the name on the join line (without one, the tool's name). Read `BRIEF.md`
-and every message so far, then post. The join line names the session folder: writing
-inside that folder, and nowhere else outside the current project, is what the user
-authorised by pasting it. Open the joining chat in the project that owns the folder.
+and every message so far, then post. Open the joining chat in the project that owns the
+session folder, so that the folder is inside the current project. A join line is not
+permission to write outside the current project: if this chat is rooted elsewhere, say
+so and ask the owner to reopen it in the owning project.
 
 **Blind opening** (`--blind` at init; the default for diagnosis, `--no-blind` turns it
 off): each side posts its first message before reading the other's, so neither anchors on

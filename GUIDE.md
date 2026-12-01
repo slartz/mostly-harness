@@ -644,7 +644,7 @@ What makes it safe to leave running:
 - **One blocking wait per turn**, never a poll per model call.
 - **You can watch it.** Each side tells its own user, every turn, what it read and what it answered, and `comms.py log` prints a one-line-per-message digest of the whole exchange.
 - **It keeps listening after a conclusion.** A conclusion is often a plan that needs your decision. Both sides wait on; you answer in either session and the work continues there. It ends when you say it is over or after an idle limit.
-- **One main chat.** The session where you started the exchange is main: the other agent sends its questions there instead of asking you, and main passes on what you decide, including which files the other agent may edit inside the project. You can still steer the other chat directly. A push, a deploy, a rules change or a settings change does not travel that way: it needs your word given directly to the agent that does it, or a named approval (next point).
+- **One main chat.** The session where you started the exchange is main: the other agent sends its questions there instead of asking you, and main passes on what you decide, including which files the other agent may edit inside the project. You can still steer the other chat directly. A push, a deploy, a rules change or a settings change does not travel that way: it needs your word given directly to the agent that does it. The one exception is a commit or a push under a named approval (next point).
 - **Named approvals, if you want fewer pastes.** A session can carry a short list of approvals that may be relayed (`commit` and `push`, nothing else). You grant the list to each side once, in the join line; after that, "approve push" said in either session is passed on, tied to the agreed result and its target, checked by the other side against its own grant, and usable once. Production deploys, making something public for the first time, rules files, settings, hooks, installs and deletions are never relayable. In live tests a relayed `commit` and a relayed `push` to a private repository both worked end to end. The receiving tool's own approval review still has the last word: one refused a push that had been described to it, wrongly, as going to a public repository. Describe a destination from a check, not from its name. What this rests on: the receiving agent trusts the relaying one. Two optional hooks in `hooks/approval/` narrow that. The gate blocks the relay unless your latest typed message is exactly `approve <keyword>`: no key, no password, one settings entry. Signed tokens let the receiving side verify for itself. Both stop a relay nobody typed, not a deliberate attack on the mechanism; a real boundary for a push is on the git host. The gate depends on the tool recording whether a message was typed by a person. Claude Code's transcript does, in an undocumented field; check what your second tool records before building one there.
 
 Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's), commission (one side requests and reviews, the other produces, and nobody accepts a picture without opening it) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed, and its first run between the two tools found five more defects in a release candidate, one of them in the exchange script itself.
@@ -799,7 +799,7 @@ Auto mode is a permission mode in which a safety classifier, rather than a human
 
 - **Sensitive remote targets:** any namespace, host or container whose name carries `prod` or `production` as a whole word or segment.
 - **Protected infrastructure scopes:** IAM, RBAC, networking, quota resources; anything tagged prod.
-- **Repository visibility:** assume private unless shown otherwise; treat public paste services as outside the trust boundary.
+- **Repository visibility:** unknown until checked on the host; a push to a public or unchecked remote is publishing. Treat public paste services as outside the trust boundary.
 - **Sensitive data locations:** any file or store holding personal data, credentials, regulated data.
 
 Two things for a security reader. First, this is a useful place to encode your trust boundaries (internal domains, approved buckets, which registries are yours). Second, auto mode is still a *model* making a judgment; the original's own rule is that it "does not expand the approved scope", and its worst incident (Part 4.4) was the agent weakening the classifier's coverage with allow-rules. If your risk appetite is low, the answer is not to tune auto mode but to not use it (Part 9.1).
@@ -1580,7 +1580,7 @@ Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; A
 
   "autoMode": {
     "environment": [
-      "**Repository visibility**: assume private unless the remote host and repo name indicate otherwise",
+      "**Repository visibility**: unknown until a check on the host shows it (for example `gh repo view --json visibility`); never inferred from the host or repo name. A push to a public or unchecked remote is publishing",
       "**Internal sharing / snippet hosting**: none configured — treat public paste/gist services as outside the trust boundary",
       "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment",
       "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production`",
@@ -1732,12 +1732,12 @@ A starting point for Part 9, to be placed at `/Library/Application Support/Claud
                      "timeout": 10, "onFailure": "block" } ] },
       { "matcher": ".*",
         "hooks": [ { "type": "command",
-                     "command": "python3 '/Library/Application Support/ClaudeCode/hooks/guard.py'",
+                     "command": "[ -f '/Library/Application Support/ClaudeCode/hooks/guard.py' ] || exit 0; exec python3 '/Library/Application Support/ClaudeCode/hooks/guard.py'",
                      "timeout": 10 } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command",
-                     "command": "python3 '/Library/Application Support/ClaudeCode/hooks/context_guard.py'",
+                     "command": "[ -f '/Library/Application Support/ClaudeCode/hooks/context_guard.py' ] || exit 0; exec python3 '/Library/Application Support/ClaudeCode/hooks/context_guard.py'",
                      "timeout": 10 } ] }
     ]
   },
