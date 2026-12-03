@@ -5,7 +5,8 @@ Subcommands: init, post, final, accept, disagree, owner, close, wait, status, lo
 Run with --help for usage. Exit codes: 0 success, 1 `approved` found no valid approval,
 2 usage or validation error, 3 wait deadline.
 
-Only `owner --approve` creates an approval; no message body is ever read for keywords. An approval
+Only `owner --approve` creates an approval; no message body is ever read for keywords. Only
+`commit` and `push` can be relayed: any other keyword is refused at init and ignored in a brief. An approval
 is effective for one agent only when the owner also granted that keyword to it directly (GRANT-<agent>),
 and each approval is spent once per agent and keyword (USED-<agent>).
 
@@ -29,6 +30,7 @@ MODE_RE = re.compile(r"^[a-z-]+$")
 MSG_RE = re.compile(r"^(\d{3,})-([a-z0-9-]+)\.md$")
 STATUSES = ("propose", "counter", "accept", "final", "stop")
 KEYWORD_RE = re.compile(r"^[a-z]+(-[a-z]+)*$")
+RELAYABLE = ("commit", "push")
 MAX_BODY_LINES = 60
 MAX_SUMMARY = 120
 MAX_TARGET = 200
@@ -205,7 +207,8 @@ def read_brief(session):
     brief = {"initiator": meta.get("initiator", ""), "mode": meta.get("mode", ""),
              "peer": meta.get("peer") or None, "requester": meta.get("requester") or None,
              "producer": meta.get("producer") or None,
-             "relayable": parse_keywords(meta.get("relayable", ""), "BRIEF.md: relayable keyword")}
+             "relayable": [k for k in parse_keywords(meta.get("relayable", ""), "BRIEF.md: relayable keyword")
+                           if k in RELAYABLE]}
     for key, default in (("checkpoint", 6), ("cap", 10), ("timeout_min", 30), ("linger_min", DEFAULT_LINGER_MIN)):
         raw = meta.get(key, str(default))
         try:
@@ -330,6 +333,9 @@ def init_session(project, topic, agent, mode, body, peer=None, timeout_min=None,
                  blind=None, role=None, linger_min=DEFAULT_LINGER_MIN, relayable=None, warn=None):
     check_agent(agent)
     relayable = parse_keywords(relayable, "relayable keyword")
+    other = [k for k in relayable if k not in RELAYABLE]
+    if other:
+        raise CommsError("only %s can be relayed, not %s" % (" and ".join(RELAYABLE), ", ".join(other)))
     if peer is None:
         raise CommsError("--peer is required")
     check_agent(peer, "peer")
@@ -867,7 +873,8 @@ def build_parser():
                    help="either side may open (default for mode diagnosis)")
     g.add_argument("--no-blind", dest="blind", action="store_false")
     s.add_argument("--relayable", default=None,
-                   help="comma-separated approval keywords the owner may relay through `owner --approve`")
+                   help="approvals the owner may relay through `owner --approve`: commit, push or both, "
+                        "comma-separated")
 
     def writer(name, helptext, with_open=False, status=False):
         s = sub.add_parser(name, help=helptext)

@@ -877,7 +877,7 @@ class CursorWaitTests(Base):
 
 
 class ApprovalTests(Base):
-    def agreed_session(self, relayable="deploy, publish-docs"):
+    def agreed_session(self, relayable="commit, push"):
         s = self.session(relayable=relayable)
         post(s, "a", "propose", 1, "x")
         final(s, "b", "The result.\n")
@@ -888,10 +888,10 @@ class ApprovalTests(Base):
     def snapshot(self, s):
         return {n: read(os.path.join(s, n)) for n in os.listdir(s) if n != ".lock"}
 
-    def approve(self, s, keywords=("deploy",), target="rev 1", agent="a", token_file=None):
+    def approve(self, s, keywords=("commit",), target="rev 1", agent="a", token_file=None):
         return comms.owner(s, agent, "Owner approves.\n", 0, "approve", list(keywords), target, token_file)
 
-    def approved(self, s, keyword="deploy", agent="b"):
+    def approved(self, s, keyword="commit", agent="b"):
         r = run("approved", s, keyword, "--agent", agent)
         return r.returncode, r.stdout.strip()
 
@@ -904,39 +904,59 @@ class ApprovalTests(Base):
 
     def test_init_relayable_parsing_and_validation(self):
         r = run("init", "--project", self.project, "--topic", "t", "--agent", "a", "--peer", "b", "--mode", "review",
-                "--relayable", "deploy, publish-docs,deploy,,merge")
+                "--relayable", "push, commit,push,,")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.meta(os.path.join(r.stdout.strip(), "BRIEF.md"))["relayable"],
-                         "deploy, publish-docs, merge")
-        self.assertEqual(comms.read_brief(r.stdout.strip())["relayable"], ["deploy", "publish-docs", "merge"])
+                         "push, commit")
+        self.assertEqual(comms.read_brief(r.stdout.strip())["relayable"], ["push", "commit"])
         for value in (None, ""):
             s = self.session(topic="none-%s" % value, relayable=value)
             self.assertNotIn("relayable", self.meta(os.path.join(s, "BRIEF.md")))
             self.assertEqual(comms.read_brief(s)["relayable"], [])
         before = sorted(os.listdir(os.path.join(self.project, "cache", "agentcomms")))
-        for bad in ("Deploy", "a_b", "-x", "a--b", "x-", "deploy,ok1"):
+        for bad in ("Commit", "a_b", "-x", "a--b", "x-", "commit,ok1"):
             r = run("init", "--project", self.project, "--topic", "bad", "--agent", "a", "--peer", "b",
                     "--mode", "review", "--relayable", bad)
             self.assertEqual(r.returncode, 2, bad)
+        for other in ("deploy", "commit,release", "push,apply-rules,pin"):
+            r = run("init", "--project", self.project, "--topic", "bad", "--agent", "a", "--peer", "b",
+                    "--mode", "review", "--relayable", other)
+            self.assertEqual(r.returncode, 2, other)
+            self.assertIn("only commit and push can be relayed", r.stderr)
         self.assertEqual(sorted(os.listdir(os.path.join(self.project, "cache", "agentcomms"))), before)
+
+    def test_other_keywords_in_a_brief_are_not_relayable(self):
+        s = self.agreed_session(relayable="commit")
+        path = os.path.join(s, "BRIEF.md")
+        text = read(path)
+        with open(path, "w") as f:
+            f.write(text.replace("relayable: commit", "relayable: commit, deploy, release"))
+        self.assertEqual(comms.read_brief(s)["relayable"], ["commit"])
+        before = self.snapshot(s)
+        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1")
+        self.assert_refused(s, r, "approval 'deploy' is not relayable in this session")
+        self.assertEqual(self.snapshot(s), before)
+        self.assertEqual(run("grant", s, "--agent", "b", "--keywords", "commit,deploy").returncode, 0)
+        self.assertIn("b [commit, deploy] effective [commit]", run("status", s).stdout)
+        self.assertEqual(self.approved(s, "deploy"), (1, "not approved: no approval"))
 
     def test_approve_refused_with_nothing_written(self):
         s = self.agreed_session()
         before = self.snapshot(s)
-        r = self.owner_approve(s, "--approve", "deploy", "--approve", "rm-rf", "--target", "rev 1")
+        r = self.owner_approve(s, "--approve", "commit", "--approve", "rm-rf", "--target", "rev 1")
         self.assert_refused(s, r, "approval 'rm-rf' is not relayable in this session")
-        for extra, text in ((["--approve", "deploy"], "--target"),
-                            (["--approve", "deploy", "--target", ""], "--target"),
-                            (["--approve", "deploy", "--target", "   "], "--target"),
-                            (["--approve", "deploy", "--target", "rev 1\nrev 2"], "--target"),
-                            (["--approve", "deploy", "--target", "x" * 201], "--target"),
+        for extra, text in ((["--approve", "commit"], "--target"),
+                            (["--approve", "commit", "--target", ""], "--target"),
+                            (["--approve", "commit", "--target", "   "], "--target"),
+                            (["--approve", "commit", "--target", "rev 1\nrev 2"], "--target"),
+                            (["--approve", "commit", "--target", "x" * 201], "--target"),
                             (["--target", "rev 1"], "only valid with --approve")):
             self.assert_refused(s, self.owner_approve(s, *extra), text)
         self.assertEqual(self.snapshot(s), before)
 
         no_list = self.agreed_session(relayable=None)
         before = self.snapshot(no_list)
-        r = self.owner_approve(no_list, "--approve", "deploy", "--target", "rev 1")
+        r = self.owner_approve(no_list, "--approve", "commit", "--target", "rev 1")
         self.assert_refused(no_list, r, "not relayable")
         self.assertEqual(self.snapshot(no_list), before)
 
@@ -945,15 +965,15 @@ class ApprovalTests(Base):
         comms.final(legacy, "b", "r\n")
         comms.accept(legacy, "a")
         before = self.snapshot(legacy)
-        r = run("owner", legacy, "--agent", "a", "--open", "0", "--approve", "deploy", "--target", "rev 1",
+        r = run("owner", legacy, "--agent", "a", "--open", "0", "--approve", "commit", "--target", "rev 1",
                 stdin="Owner approves.\n")
         self.assert_refused(legacy, r, "not relayable")
         self.assertEqual(self.snapshot(legacy), before)
 
-        no_final = self.session(topic="nofinal", relayable="deploy")
+        no_final = self.session(topic="nofinal", relayable="commit")
         post(no_final, "a", "propose", 1, "x")
         before = self.snapshot(no_final)
-        r = self.owner_approve(no_final, "--approve", "deploy", "--target", "rev 1")
+        r = self.owner_approve(no_final, "--approve", "commit", "--target", "rev 1")
         self.assert_refused(no_final, r, "needs an agreed session (verdict is continue)")
         self.assertEqual(self.snapshot(no_final), before)
         self.assertEqual(self.names(no_final), ["001-a.md"])
@@ -962,12 +982,12 @@ class ApprovalTests(Base):
         s = self.agreed_session()
         before = self.snapshot(s)
         for flag in ("--ap", "--app", "--appr", "--appro", "--approv"):
-            for extra in ([flag, "deploy"], [flag + "=deploy"]):
+            for extra in ([flag, "commit"], [flag + "=commit"]):
                 with self.subTest(extra=extra):
                     r = self.owner_approve(s, *(extra + ["--target", "rev 1"]))
                     self.assert_refused(s, r, "unrecognized arguments")
-        for cmd in (["owner", s, "--agent", "a", "--open", "0", "--approve", "deploy", "--tar", "rev 1"],
-                    ["owner", s, "--ag", "a", "--open", "0", "--approve", "deploy", "--target", "rev 1"],
+        for cmd in (["owner", s, "--agent", "a", "--open", "0", "--approve", "commit", "--tar", "rev 1"],
+                    ["owner", s, "--ag", "a", "--open", "0", "--approve", "commit", "--target", "rev 1"],
                     ["status", s, "--js"],
                     ["init", "--proj", self.project, "--topic", "t2", "--agent", "a", "--peer", "b",
                      "--mode", "review"]):
@@ -977,59 +997,59 @@ class ApprovalTests(Base):
         self.assertEqual(self.approved(s), (1, "not approved: no approval"))
         self.assertEqual(sorted(os.listdir(os.path.join(self.project, "cache", "agentcomms"))),
                          [os.path.basename(s)])
-        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1")
+        r = self.owner_approve(s, "--approve", "commit", "--target", "rev 1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.owner_approve(s, "--approve=deploy", "--target=rev 2")
+        r = self.owner_approve(s, "--approve=commit", "--target=rev 2")
         self.assertEqual(r.returncode, 0, r.stderr)
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
         self.assertEqual(self.approved(s), (0, "approved: 5 target: rev 2 token: none"))
 
     def test_approve_needs_agreement_not_just_final(self):
-        s = self.session(relayable="deploy")
+        s = self.session(relayable="commit")
         post(s, "a", "propose", 1, "x")
         final(s, "b", "The result.\n")
         self.assertEqual(self.verdict(s), "continue")
         before = self.snapshot(s)
-        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1")
+        r = self.owner_approve(s, "--approve", "commit", "--target", "rev 1")
         self.assert_refused(s, r, "needs an agreed session")
         self.assertEqual(self.snapshot(s), before)
         accept(s, "a")
         post(s, "b", "counter", 1, "one more thing")
         self.assertTrue(os.path.isfile(os.path.join(s, "FINAL.md")))
         before = self.snapshot(s)
-        self.assert_refused(s, self.owner_approve(s, "--approve", "deploy", "--target", "rev 1"), "agreed")
+        self.assert_refused(s, self.owner_approve(s, "--approve", "commit", "--target", "rev 1"), "agreed")
         self.assertEqual(self.snapshot(s), before)
 
     def test_approval_front_matter_keeps_agreement_and_phase(self):
         s = self.agreed_session()
-        r = self.owner_approve(s, "--approve", "publish-docs", "--approve", "deploy", "--approve", "deploy",
-                               "--target", "x" * 200, stdin="Owner approves deploy and docs.\n")
+        r = self.owner_approve(s, "--approve", "push", "--approve", "commit", "--approve", "commit",
+                               "--target", "x" * 200, stdin="Owner approves commit and docs.\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.owner_approve(s, "--approve", "deploy", "--target", " commit abc123: v2 ")
+        r = self.owner_approve(s, "--approve", "commit", "--target", " commit abc123: v2 ")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines()[1:], ["verdict: agreed", "number: 5"])
         meta = self.meta(r.stdout.splitlines()[0])
         self.assertEqual((meta["status"], meta["round"], meta["approve"], meta["final"], meta["target"]),
-                         ("owner", "0", "deploy", sha("The result.\n"), "commit abc123: v2"))
+                         ("owner", "0", "commit", sha("The result.\n"), "commit abc123: v2"))
         self.assertNotIn("token", meta)
         st = comms.status(s)
         self.assertEqual((st["verdict"], st["phase"], st["round"]), ("agreed", 1, 2))
-        self.assertEqual(st["approvals"][0], {"number": 4, "agent": "a", "keywords": ["publish-docs", "deploy"],
+        self.assertEqual(st["approvals"][0], {"number": 4, "agent": "a", "keywords": ["push", "commit"],
                                               "final": sha("The result.\n"), "target": "x" * 200, "token": None,
                                               "state": "valid"})
-        self.assertIn("approvals: 004 a [publish-docs, deploy] valid; 005 a [deploy] valid", run("status", s).stdout)
+        self.assertIn("approvals: 004 a [push, commit] valid; 005 a [commit] valid", run("status", s).stdout)
         self.assertEqual(json.loads(run("status", s, "--json").stdout)["approvals"][1]["target"],
                          "commit abc123: v2")
         self.assertEqual(run("log", s).stdout.splitlines()[-2:],
-                         ["004 a owner 0 a summary [approve: publish-docs, deploy]",
-                          "005 a owner 0 a summary [approve: deploy]"])
+                         ["004 a owner 0 a summary [approve: push, commit]",
+                          "005 a owner 0 a summary [approve: commit]"])
         owner(s, "b", "Owner: actually, change section 2.\n", 1)
         st = comms.status(s)
         self.assertEqual((st["verdict"], st["phase"]), ("continue", 2))
 
     def test_token_file_copied_and_validated(self):
         s = self.agreed_session()
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
         tokens = os.path.join(self.project, "tokens")
         os.mkdir(tokens)
 
@@ -1049,7 +1069,7 @@ class ApprovalTests(Base):
                            (token("latin.json", b'{"k": "\xff"}'), "not valid JSON"),
                            (token("list.json", b"[1, 2]"), "JSON object"),
                            (token("str.json", b'"abc"'), "JSON object")):
-            r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1", "--token-file", path)
+            r = self.owner_approve(s, "--approve", "commit", "--target", "rev 1", "--token-file", path)
             self.assert_refused(s, r, text)
         self.assert_refused(s, self.owner_approve(s, "--token-file", token("ok0.json", b"{}")),
                             "only valid with --approve")
@@ -1058,13 +1078,13 @@ class ApprovalTests(Base):
         exact = b'{"k": "' + b"y" * 4087 + b'"}'
         self.assertEqual(len(exact), 4096)
         data = b'{"sig": "abc", "n": 1}\n'
-        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 1", "--token-file", token("ok.json", data))
+        r = self.owner_approve(s, "--approve", "commit", "--target", "rev 1", "--token-file", token("ok.json", data))
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(s, "TOKEN-004.json"), "rb") as f:
             self.assertEqual(f.read(), data)
         self.assertEqual(self.meta(os.path.join(s, "004-a.md"))["token"], "TOKEN-004.json")
         self.assertEqual(self.approved(s), (0, "approved: 4 target: rev 1 token: TOKEN-004.json"))
-        r = self.owner_approve(s, "--approve", "deploy", "--target", "rev 2", "--token-file",
+        r = self.owner_approve(s, "--approve", "commit", "--target", "rev 2", "--token-file",
                                token("exact.json", exact))
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(s, "TOKEN-005.json"), "rb") as f:
@@ -1074,60 +1094,60 @@ class ApprovalTests(Base):
 
     def test_grant_written_replaced_and_refused(self):
         s = self.agreed_session()
-        r = run("grant", s, "--agent", "b", "--keywords", "deploy, merge,deploy")
+        r = run("grant", s, "--agent", "b", "--keywords", "commit, merge,commit")
         self.assertEqual((r.returncode, r.stdout.strip()), (0, os.path.join(s, "GRANT-b")), r.stderr)
-        self.assertEqual(read(os.path.join(s, "GRANT-b")), "deploy, merge\n")
+        self.assertEqual(read(os.path.join(s, "GRANT-b")), "commit, merge\n")
         st = comms.status(s)
         self.assertEqual(st["grants"], {"a": {"keywords": [], "effective": []},
-                                        "b": {"keywords": ["deploy", "merge"], "effective": ["deploy"]}})
-        self.assertIn("grants: a none; b [deploy, merge] effective [deploy]", run("status", s).stdout)
-        self.assertEqual(run("grant", s, "--agent", "b", "--keywords", "publish-docs").returncode, 0)
-        self.assertEqual(read(os.path.join(s, "GRANT-b")), "publish-docs\n")
+                                        "b": {"keywords": ["commit", "merge"], "effective": ["commit"]}})
+        self.assertIn("grants: a none; b [commit, merge] effective [commit]", run("status", s).stdout)
+        self.assertEqual(run("grant", s, "--agent", "b", "--keywords", "push").returncode, 0)
+        self.assertEqual(read(os.path.join(s, "GRANT-b")), "push\n")
         self.assertEqual([n for n in os.listdir(s) if n.startswith(".tmp-")], [])
 
         before = self.snapshot(s)
-        for args, text in ((["--agent", "b", "--keywords", "Deploy"], "invalid"),
-                           (["--agent", "b", "--keywords", "deploy,a_b"], "invalid"),
+        for args, text in ((["--agent", "b", "--keywords", "Commit"], "invalid"),
+                           (["--agent", "b", "--keywords", "commit,a_b"], "invalid"),
                            (["--agent", "b", "--keywords", " , "], "at least one"),
-                           (["--agent", "c", "--keywords", "deploy"], "not registered"),
-                           (["--agent", "../b", "--keywords", "deploy"], "invalid agent")):
+                           (["--agent", "c", "--keywords", "commit"], "not registered"),
+                           (["--agent", "../b", "--keywords", "commit"], "invalid agent")):
             self.assert_refused(s, run("grant", s, *args), text)
         self.assertEqual(run("grant", s, "--agent", "b").returncode, 2)
         self.assertEqual(self.snapshot(s), before)
 
         no_list = self.agreed_session(relayable=None)
         before = self.snapshot(no_list)
-        self.assert_refused(no_list, run("grant", no_list, "--agent", "b", "--keywords", "deploy"),
+        self.assert_refused(no_list, run("grant", no_list, "--agent", "b", "--keywords", "commit"),
                             "no relayable list")
         self.assertEqual(self.snapshot(no_list), before)
         legacy = self.legacy()
-        self.assert_refused(legacy, run("grant", legacy, "--agent", "b", "--keywords", "deploy"),
+        self.assert_refused(legacy, run("grant", legacy, "--agent", "b", "--keywords", "commit"),
                             "no relayable list")
         self.assertEqual(os.listdir(legacy), ["BRIEF.md"])
 
     def test_approved_success_and_each_reason(self):
         s = self.agreed_session()
         self.assertEqual(self.approved(s), (1, "not approved: no approval"))
-        self.approve(s, ["publish-docs"])
-        comms.grant(s, "b", "deploy, publish-docs")
+        self.approve(s, ["push"])
+        comms.grant(s, "b", "commit, push")
         self.assertEqual(self.approved(s), (1, "not approved: no approval"))
         self.assertEqual(self.approved(s, "publish"), (1, "not approved: no approval"))
-        self.assertEqual(self.approved(s, "publish-docs"), (0, "approved: 4 target: rev 1 token: none"))
-        self.approve(s, ["deploy"], target="build 7")
+        self.assertEqual(self.approved(s, "push"), (0, "approved: 4 target: rev 1 token: none"))
+        self.approve(s, ["commit"], target="build 7")
         snap = self.snapshot(s)
         self.assertEqual(self.approved(s), (0, "approved: 5 target: build 7 token: none"))
         self.assertEqual(self.snapshot(s), snap)
         self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
-        comms.grant(s, "a", "deploy")
+        comms.grant(s, "a", "commit")
         self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
-        comms.grant(s, "b", "publish-docs")
+        comms.grant(s, "b", "push")
         self.assertEqual(self.approved(s), (1, "not approved: not granted"))
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
 
         brief = os.path.join(s, "BRIEF.md")
         text = read(brief)
         with open(brief, "w") as f:
-            f.write(text.replace("relayable: deploy, publish-docs", "relayable: publish-docs"))
+            f.write(text.replace("relayable: commit, push", "relayable: push"))
         self.assertEqual(self.verdict(s), "agreed")
         self.assertEqual(self.approved(s), (1, "not approved: not relayable"))
         with open(brief, "w") as f:
@@ -1141,21 +1161,21 @@ class ApprovalTests(Base):
         accept(s, "b")
         self.assertEqual(self.verdict(s), "agreed")
         self.assertEqual(comms.status(s)["approvals"][1]["state"], "stale")
-        self.assertIn("005 a [deploy] stale", run("status", s).stdout)
+        self.assertIn("005 a [commit] stale", run("status", s).stdout)
         self.assertEqual(self.approved(s), (1, "not approved: stale"))
         close(s, "a")
         self.assertEqual(self.approved(s), (1, "not approved: stale"))
 
-        for args in (["Not_A_Keyword", "--agent", "b"], ["deploy"], ["deploy", "--agent", "c"],
-                     ["deploy", "--agent", "B"]):
+        for args in (["Not_A_Keyword", "--agent", "b"], ["commit"], ["commit", "--agent", "c"],
+                     ["commit", "--agent", "B"]):
             self.assertEqual(run("approved", s, *args).returncode, 2, args)
-        self.assertEqual(run("approved", os.path.join(self.project, "missing"), "deploy", "--agent", "b").returncode,
+        self.assertEqual(run("approved", os.path.join(self.project, "missing"), "commit", "--agent", "b").returncode,
                          2)
 
     def test_approved_only_for_the_other_sides_approval_with_a_target(self):
         s = self.agreed_session()
-        comms.grant(s, "a", "deploy")
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "a", "commit")
+        comms.grant(s, "b", "commit")
         self.approve(s, agent="b", target="rev 1")
         self.assertEqual(self.approved(s, agent="b"), (1, "not approved: own approval"))
         self.assertEqual(self.approved(s, agent="a"), (0, "approved: 4 target: rev 1 token: none"))
@@ -1171,7 +1191,7 @@ class ApprovalTests(Base):
 
     def test_closed_session_is_not_agreed(self):
         s = self.agreed_session()
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
         self.approve(s)
         self.assertEqual(self.approved(s)[0], 0)
         close(s, "a")
@@ -1179,15 +1199,15 @@ class ApprovalTests(Base):
 
     def test_done_single_use_and_newer_approval(self):
         s = self.agreed_session()
-        comms.grant(s, "a", "deploy")
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "a", "commit")
+        comms.grant(s, "b", "commit")
         self.approve(s)
         self.approve(s, target="rev 2")
         self.assertEqual(self.approved(s), (0, "approved: 5 target: rev 2 token: none"))
-        r = run("done", s, "--agent", "b", "--approval", "5", "--keyword", "deploy", "--result", "deployed rev 2 ok")
+        r = run("done", s, "--agent", "b", "--approval", "5", "--keyword", "commit", "--result", "committed rev 2 ok")
         self.assertEqual((r.returncode, r.stdout.strip()), (0, os.path.join(s, "USED-b")), r.stderr)
         line = read(os.path.join(s, "USED-b"))
-        self.assertRegex(line, r"^5 deploy \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ deployed rev 2 ok\n$")
+        self.assertRegex(line, r"^5 commit \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ committed rev 2 ok\n$")
         when = datetime.datetime.strptime(line.split()[2], "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=datetime.timezone.utc)
         self.assertLess(abs((datetime.datetime.now(datetime.timezone.utc) - when).total_seconds()), 120)
@@ -1195,53 +1215,53 @@ class ApprovalTests(Base):
         self.assertEqual(self.approved(s, agent="a"), (1, "not approved: own approval"))
 
         before = self.snapshot(s)
-        for args, text in ((["--approval", "5", "--keyword", "deploy", "--result", "again"], "already recorded"),
-                           (["--approval", "1", "--keyword", "deploy", "--result", "x"], "not an owner message"),
-                           (["--approval", "4", "--keyword", "publish-docs", "--result", "x"], "not an owner message"),
-                           (["--approval", "99", "--keyword", "deploy", "--result", "x"], "not an owner message"),
-                           (["--approval", "0", "--keyword", "deploy", "--result", "x"], "--approval"),
-                           (["--approval", "4", "--keyword", "Deploy", "--result", "x"], "invalid"),
-                           (["--approval", "4", "--keyword", "deploy", "--result", ""], "--result"),
-                           (["--approval", "4", "--keyword", "deploy", "--result", "a\nb"], "--result"),
-                           (["--approval", "4", "--keyword", "deploy", "--result", "r" * 201], "--result")):
+        for args, text in ((["--approval", "5", "--keyword", "commit", "--result", "again"], "already recorded"),
+                           (["--approval", "1", "--keyword", "commit", "--result", "x"], "not an owner message"),
+                           (["--approval", "4", "--keyword", "push", "--result", "x"], "not an owner message"),
+                           (["--approval", "99", "--keyword", "commit", "--result", "x"], "not an owner message"),
+                           (["--approval", "0", "--keyword", "commit", "--result", "x"], "--approval"),
+                           (["--approval", "4", "--keyword", "Commit", "--result", "x"], "invalid"),
+                           (["--approval", "4", "--keyword", "commit", "--result", ""], "--result"),
+                           (["--approval", "4", "--keyword", "commit", "--result", "a\nb"], "--result"),
+                           (["--approval", "4", "--keyword", "commit", "--result", "r" * 201], "--result")):
             self.assert_refused(s, run("done", s, "--agent", "b", *args), text)
-        self.assert_refused(s, run("done", s, "--agent", "c", "--approval", "4", "--keyword", "deploy",
+        self.assert_refused(s, run("done", s, "--agent", "c", "--approval", "4", "--keyword", "commit",
                                    "--result", "x"), "not registered")
-        self.assertEqual(run("done", s, "--agent", "b", "--approval", "x", "--keyword", "deploy",
+        self.assertEqual(run("done", s, "--agent", "b", "--approval", "x", "--keyword", "commit",
                              "--result", "x").returncode, 2)
         self.assertEqual(self.snapshot(s), before)
 
         owner(s, "a", "Owner: thanks.\n", 0)
         before = self.snapshot(s)
-        self.assert_refused(s, run("done", s, "--agent", "b", "--approval", "6", "--keyword", "deploy",
+        self.assert_refused(s, run("done", s, "--agent", "b", "--approval", "6", "--keyword", "commit",
                                    "--result", "x"), "not an owner message")
         self.assertEqual(self.snapshot(s), before)
         post(s, "b", "counter", 1, "small fix")
         final(s, "a", "Result 2.\n")
         accept(s, "b")
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
         self.assertEqual(self.approved(s), (1, "not approved: stale"))
         self.approve(s, target="rev 3")
         self.assertEqual(self.approved(s), (0, "approved: 10 target: rev 3 token: none"))
-        self.assertEqual(comms.done(s, "b", 10, "deploy", "deployed rev 3"), os.path.join(s, "USED-b"))
+        self.assertEqual(comms.done(s, "b", 10, "commit", "committed rev 3"), os.path.join(s, "USED-b"))
         self.assertEqual(self.approved(s), (1, "not approved: used"))
         self.assertEqual(len(read(os.path.join(s, "USED-b")).splitlines()), 2)
         st = comms.status(s)
         self.assertEqual([(u["number"], u["keyword"], u["result"]) for u in st["used"]["b"]],
-                         [(5, "deploy", "deployed rev 2 ok"), (10, "deploy", "deployed rev 3")])
+                         [(5, "commit", "committed rev 2 ok"), (10, "commit", "committed rev 3")])
         self.assertEqual(st["used"]["a"], [])
-        self.assertIn("used: a none; b 005 deploy (deployed rev 2 ok), 010 deploy (deployed rev 3)",
+        self.assertIn("used: a none; b 005 commit (committed rev 2 ok), 010 commit (committed rev 3)",
                       run("status", s).stdout)
         js = json.loads(run("status", s, "--json").stdout)
         self.assertEqual(js["used"]["b"][1]["number"], 10)
-        self.assertEqual(js["grants"]["b"]["effective"], ["deploy"])
+        self.assertEqual(js["grants"]["b"]["effective"], ["commit"])
 
     def test_using_newer_approval_spends_older_ones(self):
         s = self.agreed_session()
-        comms.grant(s, "b", "deploy")
+        comms.grant(s, "b", "commit")
         self.approve(s)
         self.approve(s, target="rev 2")
-        comms.done(s, "b", 5, "deploy", "done")
+        comms.done(s, "b", 5, "commit", "done")
         self.assertEqual(self.approved(s), (1, "not approved: used"))
         self.approve(s, target="rev 3")
         self.assertEqual(self.approved(s), (0, "approved: 6 target: rev 3 token: none"))

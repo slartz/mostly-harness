@@ -3,7 +3,9 @@
 
 A Bash command is gated when, after heredoc bodies are removed, it has an `--approve` token
 (or a prefix of it down to `--ap`, which argparse once accepted as an abbreviation; each also
-as `<flag>=`) and either a `comms.py` token or an `owner` token. A gated command is
+as `<flag>=`) and either a `comms.py` token or an `owner` token. Tokens are read as the shell
+reads them: quotes, backslashes and line continuations inside a word do not hide it. A flag
+built from a variable or a command substitution is not followed. A gated command is
 allowed only when every keyword is written literally, the call comes from the main session
 (no agent_id), and the owner's latest typed message in the transcript reads exactly
 `approve <keyword>` (normalised as in approve_capture.py) and is at most 30 minutes old.
@@ -35,6 +37,7 @@ ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstu
 HEREDOC_RE = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|<>()'\"\\]|\\.|'[^'\n]*'|\"[^\"\n]*\")+)")
 TS_RE = re.compile(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)")
 FLAG_PREFIX = "--ap"
+QUOTE_RE = re.compile(r"[\"'\\]")
 APPROVE_FLAGS = frozenset("--approve"[:n] for n in range(len(FLAG_PREFIX), len("--approve") + 1))
 
 MSG_LITERAL = "Write the approval keyword literally (e.g. --approve push)."
@@ -317,7 +320,10 @@ def main():
             return 0
         tool_input = data.get("tool_input")
         cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if not isinstance(cmd, str) or FLAG_PREFIX not in cmd:
+        if not isinstance(cmd, str):
+            return 0
+        cmd = cmd.replace("\\\n", "")
+        if FLAG_PREFIX not in QUOTE_RE.sub("", cmd):
             return 0
         tokens = tokenize(strip_heredocs(cmd))
         if not is_gated(tokens):

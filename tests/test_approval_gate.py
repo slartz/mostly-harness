@@ -284,6 +284,19 @@ class GateTest(unittest.TestCase):
         self.write([user("approve push")] + [filler] * 2200)
         self.assert_blocked(self.run_gate(), "no typed message found")
 
+    def test_flag_split_by_quoting_still_gated(self):
+        self.write([user("ok")])
+        for flag in ("--a''pprove", '--a""pprove', "-''-approve", '"--appr"ove', "'--approve'",
+                     "--a\\pprove", "\\--approve", "--a\\\npprove", "--appro\\\nve"):
+            cmd = OWNER_CMD.replace("--approve", flag)
+            self.assertNotEqual(cmd, OWNER_CMD)
+            with self.subTest(cmd=cmd):
+                self.assert_blocked(self.run_gate(cmd), 'is not "approve push"')
+        cmd = OWNER_CMD.replace("comms.py", "comms''.py").replace("--approve", "--a''pprove")
+        self.assert_blocked(self.run_gate(cmd), 'is not "approve push"')
+        self.write([user("approve push")])
+        self.assert_allowed(self.run_gate(OWNER_CMD.replace("--approve", "--a''pprove")))
+
     def test_fake_heredoc_inside_quotes_still_gated(self):
         self.write([user("ok")])
         cmd = 'echo "<<EOF"\n' + OWNER_CMD + "\nEOF"

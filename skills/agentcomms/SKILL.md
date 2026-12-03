@@ -213,8 +213,8 @@ carry a short list of named approvals that may be relayed.
 - **Declared at the start.** `init --relayable commit,push` records the list in
   `BRIEF.md`. Two approvals may be relayed: `commit` (commit this session's changes in
   this side's own project) and `push` (push that project's agreed revision to the remote
-  the approval's target names). The script accepts any keyword on the list; this rule and
-  the never-relayable list below are what limit it to these two.
+  the approval's target names). The script refuses any other keyword at `init` and
+  ignores one written into a brief.
 - **Granted by the owner, directly, once per side.** `BRIEF.md` alone grants nothing,
   because an agent writes it. The join line carries the list
   (`… as <name>. Relayed approvals allowed: commit, push`), and pasting it is the owner's

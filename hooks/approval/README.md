@@ -29,7 +29,9 @@ The gate is the one to start with. The signed tokens add nothing on this side on
   `--approve` in their text.
 - **Flag spellings.** The gate recognises `--approve` and every prefix of it down to `--ap`, each also
   as `<flag>=<keyword>`. The helper refuses abbreviated options, so only the full flag creates an
-  approval.
+  approval. The flag is recognised when it is written in the command, including when quotes, a
+  backslash or a line continuation split the word. A flag built from a shell variable or a command
+  substitution is not followed.
 - A typed approval is not spent by the gate: it stays usable until the owner types something else or
   30 minutes pass. Single use is enforced on the receiving side by `comms.py approved` and `done`.
 - Every pass and every block writes one line to `~/.claude/hooks/state/approval.log`.
@@ -53,7 +55,8 @@ To remove the gate, delete this entry.
   another agent told it to; and approval text that arrives from a subagent, another session or a
   scheduled task.
 - **Does not stop:** an agent that deliberately works around it, for example by writing the message
-  file without the script, hiding the command inside another script, or editing the transcript.
+  file without the script, building the flag from a shell variable, hiding the command inside
+  another script, or editing the transcript.
   Everything under the user's account is writable by the agent's shell. A control the agent cannot cross
   sits elsewhere: branch protection or required review on the git host, push credentials kept off the
   machine, or the sandbox.
