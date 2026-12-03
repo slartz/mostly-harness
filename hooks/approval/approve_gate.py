@@ -3,9 +3,11 @@
 
 A Bash command is gated when, after heredoc bodies are removed, it has an `--approve` token
 (or a prefix of it down to `--ap`, which argparse once accepted as an abbreviation; each also
-as `<flag>=`) and either a `comms.py` token or an `owner` token. Tokens are read as the shell
-reads them: quotes, backslashes and line continuations inside a word do not hide it. A flag
-built from a variable or a command substitution is not followed. A gated command is
+as `<flag>=`) and either a `comms.py` token or an `owner` token. This is a conservative check
+of the literal forms, not a shell parser: line continuations are removed and quotes and
+backslashes are resolved before the flag is looked for, so a literal flag split by them is
+still gated, and a command the shell would read differently may be gated too. A flag built
+from a variable or a command substitution is not followed. A gated command is
 allowed only when every keyword is written literally, the call comes from the main session
 (no agent_id), and the owner's latest typed message in the transcript reads exactly
 `approve <keyword>` (normalised as in approve_capture.py) and is at most 30 minutes old.
