@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -269,15 +270,17 @@ def build_plan(home, previous_fragment=None, python=DEFAULT_PYTHON):
                       'Attribution-dependent enforcement requires recorded live proof before enabling.']}
 
 
-def atomic(path, raw, *, exclusive=False):
-    regular(path, missing=True)
+def atomic(path, raw, *, exclusive=False, preserve_mode=False):
+    mode = 0o600
+    if regular(path, missing=True) is not None and preserve_mode:
+        mode = stat.S_IMODE(path.lstat().st_mode)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(prefix='.waste-', dir=str(path.parent))
     try:
         with os.fdopen(fd, 'wb') as stream:
-            os.fchmod(stream.fileno(), 0o600)
             stream.write(raw)
             stream.flush()
+            os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
         if exclusive:
             os.link(tmp, path)
@@ -321,7 +324,7 @@ def apply(plan):
         for name in changed:
             if regular(codex / name, missing=True) != before[name]:
                 raise ValueError('Target changed during install: ' + name)
-            atomic(codex / name, outputs[name])
+            atomic(codex / name, outputs[name], preserve_mode=True)
             written.append(name)
         atomic(backup / 'receipt.json', json.dumps(receipt, indent=2).encode())
     except Exception:
@@ -331,7 +334,7 @@ def apply(plan):
             if before[name] is None:
                 (codex / name).unlink()
             else:
-                atomic(codex / name, before[name])
+                atomic(codex / name, before[name], preserve_mode=True)
         raise
     return receipt
 
@@ -384,7 +387,7 @@ def uninstall(plan, receipt_path=None):
     if output is None:
         config.unlink()
     else:
-        atomic(config, output)
+        atomic(config, output, preserve_mode=True)
     return {'status': 'uninstalled', 'changed': ['config.toml']}
 
 

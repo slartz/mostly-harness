@@ -154,15 +154,17 @@ class InstallTests(unittest.TestCase):
             install.merge(raw)
 
     def test_mid_install_failure_restores_config(self):
+        self.config.chmod(0o640)
         plan = install.build_plan(self.home)
         original_atomic = install.atomic
-        def fail_receipt(path, data):
+        def fail_receipt(path, data, **kwargs):
             if path.name == 'receipt.json':
                 raise OSError('fixture failure')
-            return original_atomic(path, data)
+            return original_atomic(path, data, **kwargs)
         with patch.object(install, 'atomic', side_effect=fail_receipt):
             with self.assertRaisesRegex(OSError, 'fixture failure'):
                 install.apply(plan)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o640)
         self.assertEqual(self.config.read_bytes(), self.original)
         self.assertEqual(self.agents.read_bytes(), self.prior_body)
 
@@ -248,15 +250,23 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(list(external.iterdir()), [])
 
     def test_uninstall_uses_verified_receipt_to_restore_original_or_remove_created_config(self):
-        for original in (self.original.rstrip(), None):
-            with self.subTest(original_existed=original is not None):
+        for mode in (0o640, 0o644, None):
+            original = self.original.rstrip() if mode is not None else None
+            with self.subTest(original_mode=mode):
                 if original is None:
                     self.config.unlink()
                 else:
                     self.config.write_bytes(original)
+                    self.config.chmod(mode)
                 plan = install.build_plan(self.home)
                 receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
+                self.assertEqual(self.config.stat().st_mode & 0o777, mode if mode is not None else 0o600)
+                self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+                if mode is not None:
+                    self.assertEqual((receipt.parent / 'config.toml').stat().st_mode & 0o777, 0o600)
                 self.assertEqual(install.uninstall(plan, receipt)['changed'], ['config.toml'])
+                if mode is not None:
+                    self.assertEqual(self.config.stat().st_mode & 0o777, mode)
                 self.assertEqual(self.config.read_bytes() if self.config.exists() else None, original)
                 self.assertEqual(install.uninstall(plan, receipt)['changed'], [])
         self.assertEqual(self.agents.read_bytes(), self.prior_body)
@@ -264,14 +274,17 @@ class InstallTests(unittest.TestCase):
     def test_uninstall_preserves_surrounding_changes_and_unrelated_hooks(self):
         before = self.original + b'\n[[hooks.PreToolUse]]\nmatcher = "Bash"\n'
         self.config.write_bytes(before)
+        self.config.chmod(0o644)
         plan = install.build_plan(self.home)
         receipt = Path(install.apply(plan)['backup']) / 'receipt.json'
         prefix = b'owner_secret = "fixture"\n'
         suffix = b'\n[hooks.state."owner"]\ntrusted_hash = "new"\n'
         self.config.write_bytes(prefix + self.config.read_bytes() + suffix)
+        self.config.chmod(0o600)
         (self.hooks / 'guard.py').unlink()
         self.assertEqual(install.uninstall(plan, receipt)['changed'], ['config.toml'])
         self.assertEqual(self.config.read_bytes(), prefix + before + b'\n' + suffix)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertEqual((receipt.parent / 'config.toml').read_bytes(), before)
 
     def test_uninstall_refuses_changed_ambiguous_or_nonactive_managed_markers(self):

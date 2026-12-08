@@ -1,0 +1,31 @@
+{
+  "project_map": {},
+  "idle_timer": {
+    "enabled": true,
+    "delay_minutes": 45,
+    "retry_minutes": 10,
+    "ticks": 4,
+    "work_hours": {"start": "07:00", "end": "01:00"},
+    "min_context": 150000,
+    "max_savepoint_attempts": 2,
+    "max_deferrals": 3,
+    "lock_stale_minutes": 30,
+    "tail_minutes": 15,
+    "settle_seconds": 20,
+    "poll_seconds": 15,
+    "compact_after_minutes": 54,
+    "idle_compact_min": 300000,
+    "skip_entrypoints": ["sdk-cli"]
+  },
+  "compact_guard": {
+    "mode": "log",
+    "idle_minutes": 45,
+    "active_block_min": 600000,
+    "active_block_max": 940000,
+    "rewake_seconds": 60,
+    "not_twice_minutes": 30,
+    "hold_manual_once": true,
+    "waiting_after_minutes": 60,
+    "manual_override": ["anyway", "force"]
+  }
+}

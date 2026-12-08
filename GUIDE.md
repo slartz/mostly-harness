@@ -371,7 +371,7 @@ A fixed *shape*, for token discipline:
 - **Bounded reads**: large files and PDFs in ranges, or grep through the shell. Read once.
 - **Never poll per turn**: one tool call per wait.
 
-After any agent that may have opened a listener, the main session checks `lsof` and kills leftovers.
+After any agent that may have opened a listener, the main session checks `lsof` and stops only the listeners that agent reported starting (its PID and port). Anything else that looks left over is reported to the user, not killed: it may belong to something the main session does not know about.
 
 ### Context ceilings
 Every model call re-reads the entire thread, so the main thread has soft and hard ceilings. The shared text states the principle; the numbers live in each tool's section because the tools count differently (2.17). Independently of the numbers: when a substantial piece of work completes, suggest a savepoint and compact.
@@ -604,7 +604,7 @@ A long session accumulates context; every call re-reads all of it; eventually it
 5. **Write a session summary** to `cache/sessions/YYYY-MM-DD-HHMM-<slug>.md`, with front-matter (`date`, `anchor`, `previous`, `chain`, `open-threads`) and a body that must be *reseedable*: a fresh session reading only this file plus the project docs can resume.
 6. **Memory pass** — update project memory; capture feedback given during the window.
 7. **Commit and push** the doc files only (never `cache/`, never unrelated changes, never a production branch). The push goes straight to the main branch of private non-production remotes, with no pull request; a publicly visible remote is held for the owner's word. That is deliberate for a one-person project, where the docs are the owner's own notes; in a team repository, change this step to open a pull request instead.
-8. **Emit a compact prompt** for you to paste into `/compact`. The model cannot run `/compact` itself and must never claim it did.
+8. **Emit a compact prompt** for you to paste into `/compact`. The model cannot run `/compact` itself and must never claim it did. The same prompt is stored in the summary under `## Compact prompt`. In Claude Code, with the compaction guard installed (6.3), a plain `/compact` right after a savepoint gets that prompt from the hook, so there is nothing to paste. While an idle summary should be waiting, the first `/compact` is held once (6.3). Text you type after `/compact` wins.
 9. **Chat report** — what changed, plus a "Review before compacting" printout of open threads and next steps.
 
 Three modes, chosen by wording: *without compacting* (checkpoint and keep going — only sensible below the soft context ceiling), *default*, and *and compact* (the prompt is the last thing printed).
@@ -630,13 +630,17 @@ work ──► /savepoint ──► docs synced, summary written, memory updated
                  reconciles drift with you ──► work
 ```
 
+If you walk away instead of compacting, Claude Code compacts a large idle session on its own, with no savepoint. In Claude Code, the idle timer in 6.3 takes the savepoint for you first.
+
 ---
 
 ## 5.6 A second skill: two agents working one question (`agentcomms`)
 
 With two tools on the same rules, the obvious next step is to let them check each other. Tell one of them "work with the other agent on X" and the `agentcomms` skill (in `skills/agentcomms/`) runs a structured exchange: a session folder under the project's `cache/agentcomms/`, numbered message files written in turn, and one line for you to paste into the other session so it joins. It needs no server and no installation, works across tools and accounts, and leaves a record you can read afterwards. The two sides need not be different tools: two sessions of the same tool work the same way under two names, for example a main session and one that holds the context of a design it is producing.
 
-What makes it safe to leave running:
+What keeps it on track:
+
+These are conventions the two agents keep, not a boundary: agreement and grants are self-asserted, recorded by the agents themselves in files either one can write.
 
 - **The other agent's messages are opinions and information.** They are never your approval and cannot widen what either agent may do.
 - **Agreement has a definition:** both sides accept one `FINAL.md` by its hash. Anything else ends in a disagreement report, and you decide.
@@ -645,7 +649,7 @@ What makes it safe to leave running:
 - **You can watch it.** Each side tells its own user, every turn, what it read and what it answered, and `comms.py log` prints a one-line-per-message digest of the whole exchange.
 - **It keeps listening after a conclusion.** A conclusion is often a plan that needs your decision. Both sides wait on; you answer in either session and the work continues there. It ends when you say it is over or after an idle limit.
 - **One main chat.** The session where you started the exchange is main: the other agent sends its questions there instead of asking you, and main passes on what you decide, including which files the other agent may edit inside the project. You can still steer the other chat directly. A push, a deploy, a rules change or a settings change does not travel that way: it needs your word given directly to the agent that does it. The one exception is a commit or a push under a named approval (next point).
-- **Named approvals, if you want fewer pastes.** A session can carry a short list of approvals that may be relayed (`commit` and `push`, nothing else). You grant the list to each side once, in the join line; after that, "approve push" said in either session is passed on, tied to the agreed result and its target, checked by the other side against its own grant, and usable once. Production deploys, making something public for the first time, rules files, settings, hooks, installs and deletions are never relayable. In live tests a relayed `commit` and a relayed `push` to a private repository both worked end to end. The receiving tool's own approval review still has the last word: one refused a push that had been described to it, wrongly, as going to a public repository. Describe a destination from a check, not from its name. What this rests on: the receiving agent trusts the relaying one. Two optional hooks in `hooks/approval/` narrow that. The gate blocks the relay unless your latest typed message is exactly `approve <keyword>`: no key, no password, one settings entry. Signed tokens let the receiving side verify for itself. Both stop a relay nobody typed, not a deliberate attack on the mechanism; a real boundary for a push is on the git host. The gate depends on the tool recording whether a message was typed by a person. Claude Code's transcript does, in an undocumented field; check what your second tool records before building one there.
+- **Named approvals, if you want fewer pastes.** A session can carry a short list of relayable approvals (`commit` and `push`, nothing else), granted to each side once, in the join line. After that, "approve push" said in either session is passed on, tied to the agreed result and its target, checked by the other side against its own grant, and usable once. Production deploys, making something public for the first time, rules files, settings, hooks, installs and deletions are never relayable. The receiving tool's own approval review still has the last word and may refuse a push it believes goes to a public repository, so describe a destination from a check, not from its name. The receiving agent trusts the relaying one; two optional hooks in `hooks/approval/` narrow that. The gate blocks the relay unless your latest typed message is exactly `approve <keyword>` (no key, no password, one settings entry). It depends on the tool recording whether a person typed a message, which Claude Code's transcript does in an undocumented field; check what your second tool records before building one there. Signed tokens (experimental) let the receiving side verify for itself. Both stop a relay nobody typed, not a deliberate attack on the mechanism; a real boundary for a push is on the git host.
 
 Modes: review, adversarial analysis, brainstorm, architecture, diagnosis (each side commits to a hypothesis before reading the other's), commission (one side requests and reviews, the other produces, and nobody accepts a picture without opening it) and shared work with disjoint file sets. The adversarial review is the one to make a habit: a reviewer whose only job is to break the thing, run before the first install of new code and before every release. It found an installer bug in this harness that 41 passing tests had missed, and its first run between the two tools found five more defects in a release candidate, one of them in the exchange script itself.
 
@@ -706,7 +710,7 @@ Where this design leans on the operator, and what a stricter setup changes:
 
 ## 6.3 The guard hooks
 
-Sources in **Appendix D**. Two Python scripts and one JSON config, wired into `settings.json` by an installer.
+Sources in **Appendix D**. Two Python scripts and one JSON config, wired into `settings.json` by an installer. The idle timer and compaction guard at the end of this section are separate, and wired by hand.
 
 ### How a hook works (the contract)
 
@@ -759,6 +763,37 @@ The thresholds were tuned from data, twice: an initial single 150k ceiling nagge
 ### The installer
 
 `install.py` edits `~/.claude/settings.json` idempotently, takes a timestamped backup first, and supports `--remove`. The command it writes exits 0 when the script is missing and quotes the path. An earlier version did neither, and an external review pointed out what that meant: if the checkout moved, Python would exit with code 2 on the missing file, a `PreToolUse` hook reads exit code 2 as "block", and a guard designed to fail open would have blocked every tool call. The hooks now have a test suite (`tests/`) that covers this. **The human runs it, not the agent** — in the original, the auto-mode safety classifier blocks the agent from editing its own settings or writing under `~/.claude/hooks`. That is the right instinct, and Part 9.1 makes it structural.
+
+### The idle timer and the compaction guard (Claude Code only)
+
+**The problem.** Claude Code compacts a large conversation about 54 minutes after its last request, with no savepoint: it writes a summary in the background and applies it to your next message. Whatever was not saved goes into a summary nobody reviewed. And a long session left idle is expensive to return to, because its prompt cache has gone cold.
+
+**What happens, in order** (defaults from `hooks/idle.json`):
+
+1. **Savepoint wake.** After every turn a `Stop` hook (`idle_timer.py`) arms a timer. If nothing new reaches the transcript for 45 minutes, the context is at least 150k, and there is work with no recent savepoint, it wakes the session: the model runs the savepoint skill unattended, without compacting or pushing, and ends its report with the compact prompt for you.
+2. **Keep-warm ticks.** In work hours, each later idle period wakes the session again, up to four times. Each tick is a normal model turn on the full context, and the model replies with one line and no tools.
+3. **Idle compaction.** After the last tick the session idles until Claude Code compacts it, now from a savepoint. With the guard installed, that compaction gets the savepoint's own compact prompt.
+
+One automatic savepoint runs at a time per project; a second session defers and retries, and after three deferrals (`max_deferrals`) it takes the lock over and wakes to save anyway. The hooks act only in the main session, in a folder that contains `JOURNAL.md`.
+
+**The guard** (`compact_guard.py`, a `PreCompact` hook) has two working modes, plus `off`:
+
+- `log` records what it would hold in `~/.claude/hooks/state/idle.log` and holds no automatic compaction. It still supplies a recent savepoint's prompt, and the one-time hold of `/compact` described below still applies.
+- `block` holds an automatic compaction of a session with unsaved work, and a second entry (`rewake`) wakes the session to save first. An active session is held only inside a configured context range and never twice in a row, because blocking a compaction that recovers from a context-limit error fails the request; the exception is a session with a savepoint in progress (it holds the project lock), which counts as having unsaved work and is held inside the range each time until the savepoint ends. It also holds a manual `/compact` typed with no recent savepoint, unless `anyway` or `force` follows it (`/compact anyway`); other text after `/compact` does not bypass the hold. In `log` this is only recorded.
+
+Start in `log`, read the log for a few days, then move to `block`: the same warn-first pattern as `guard.py`.
+
+**What you see when you return.** One line per tick, for example `Idle timer 14:30: kept warm (2 of 4), nothing changed.` The last one adds a note: a summary should be waiting from about a given time if the computer stays awake, and any message continues from it with no `/compact` needed (or, for a smaller session, that it will not be compacted while idle). A `/compact` typed first would throw that summary away and recompact the whole conversation on a cold cache, so the guard holds the first one once and says why; a second `/compact` goes through.
+
+**Limits.**
+
+- Claude Code only. `hooks/install.py` does not wire it: the settings entries (`Stop`, `UserPromptSubmit`, and `PreCompact` for `auto` and `manual`) are in `hooks/IDLE.md`, with every setting.
+- Not armed in headless runs (entrypoint `sdk-cli`, for example a scheduled task) by default, since nobody returns to one. The guard still runs there.
+- Best effort. A sleeping computer or a closed app delays or drops a wake. The idle compaction itself is Claude Code's; the hooks only prepare for it. It runs only while the computer stays awake after the last request, and a summary written while idle has been seen to be lost when the app restarts before your next message. In both cases, `/compact` on return gets the savepoint's prompt.
+- Keep `ticks` at 6 or less: Claude Code caps consecutive stop-hook continuations at 8 unless a tool is called.
+- The guard tells an idle compaction from a size-triggered one only by how long the transcript has been quiet.
+- A project whose `cache` or `cache/sessions` folder is a symbolic link is not supported: the hooks do not recognise its savepoints.
+- Seen live: an idle compaction used the hook's prompt. Every prompt the guard prints asks for the line `compact-guard auto <date> <time>` (or `manual`) in the summary; that line exists nowhere else, and it appeared in an idle summary. To check your own setup, search a compaction summary for `compact-guard auto`. A held manual `/compact` shows the hook's message after `Compaction blocked by PreCompact hook:`. Not yet seen live: whether the waiting summary survives the hold.
 
 ## 6.4 Attention hooks
 
@@ -1306,6 +1341,8 @@ python3 ~/claude-harness/build.py --check
 ```
 
 If you already have a hand-written `~/.claude/CLAUDE.md`, the first deploy stops and tells you so: read what it holds, move what you want to keep into `rules/`, then run it once with `--deploy --force` (the old file is kept as a backup).
+
+To undo a deploy: every deploy over an existing file first copies it to `~/.claude/CLAUDE.md.backup.<YYYYMMDDHHMMSS>` (local time; `.1`, `.2` added if that name exists) and prints the name. There is no restore option; copy the backup back with `cp ~/.claude/CLAUDE.md.backup.<stamp> ~/.claude/CLAUDE.md`. `--check` then reports drift until the next deploy, and if the restored file is hand-written, that deploy refuses to replace it without `--force`.
 
 The last command should end with `OK: … matches the render.` From now on the deployed file is never edited by hand; a change is an edit under `rules/`, a commit, and a deploy.
 

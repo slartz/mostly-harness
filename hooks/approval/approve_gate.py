@@ -6,8 +6,9 @@ A Bash command is gated when, after heredoc bodies are removed, it has an `--app
 as `<flag>=`) and either a `comms.py` token or an `owner` token. This is a conservative check
 of the literal forms, not a shell parser: line continuations are removed and quotes and
 backslashes are resolved before the flag is looked for, so a literal flag split by them is
-still gated, and a command the shell would read differently may be gated too. A flag built
-from a variable or a command substitution is not followed. A gated command is
+still gated, and a command the shell would read differently may be gated too. The command
+string of `sh -c` (also bash, zsh, dash, ksh) and the words after `eval` are checked as well,
+to three levels. A flag built from a variable or a command substitution is not followed. A gated command is
 allowed only when every keyword is written literally, the call comes from the main session
 (no agent_id), and the owner's latest typed message in the transcript reads exactly
 `approve <keyword>` (normalised as in approve_capture.py) and is at most 30 minutes old.
@@ -16,8 +17,16 @@ Every other command passes untouched.
 Exit 2 + one stderr line starting with `[approval-gate]` = block. Exit 0 = allow.
 Gated decisions are logged to ~/.claude/hooks/state/approval.log; command and transcript
 text never are.
-It relies on undocumented transcript fields (`origin.kind`, the `queued_command` attachment);
-when they are missing or change, it blocks, never allows.
+It relies on undocumented transcript fields (`origin.kind`, the `queued_command` attachment). It
+skips every line that is not a JSON object, every record that is not a `user` record with text
+content or a `queued_command` attachment, and every record whose `origin.kind` is not `human` (a
+missing `origin` included); the last record left is the owner's latest typed message. It blocks when
+no record is left, when that record's text is not `approve <keyword>`, or when its timestamp is
+missing or invalid. It can fail open: if a Claude Code update leaves newer typed messages
+unrecognised, an older `approve <keyword>` under 30 minutes old counts as the latest.
+Heredoc bodies are found by a scan that does not follow quotes inside `$(( ))`: it counts
+parentheses, so a quoted `)` there ends it early, a `<<` after it is read as a heredoc, and the
+lines taken as its body are not checked.
 """
 import json
 import os
@@ -41,6 +50,9 @@ TS_RE = re.compile(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|[+-]\d
 FLAG_PREFIX = "--ap"
 QUOTE_RE = re.compile(r"[\"'\\]")
 APPROVE_FLAGS = frozenset("--approve"[:n] for n in range(len(FLAG_PREFIX), len("--approve") + 1))
+SHELLS = frozenset(("sh", "bash", "zsh", "dash", "ksh"))
+OPERATORS = frozenset((";", "&&", "||", "|", "&"))
+MAX_DEPTH = 3
 
 MSG_LITERAL = "Write the approval keyword literally (e.g. --approve push)."
 MSG_SUBAGENT = "An approval can be relayed only by the main session, not by a subagent."
@@ -107,8 +119,10 @@ def read_tail(path):
 
 
 def skip_bodies(cmd, i, pending):
+    """(end of the bodies, start of a body whose delimiter line never comes, else None)."""
     n = len(cmd)
     for dash, delim in pending:
+        start, found = i, False
         while i < n:
             j = cmd.find("\n", i)
             if j < 0:
@@ -116,13 +130,19 @@ def skip_bodies(cmd, i, pending):
             line = cmd[i:j]
             i = j + 1
             if (line.lstrip("\t") if dash else line) == delim:
+                found = True
                 break
-    return min(i, n)
+        if not found:
+            return n, min(start, n)
+    return min(i, n), None
 
 
 def strip_heredocs(cmd):
-    """Remove heredoc bodies. `<<` is recognised only outside quotes. A body with an unquoted
-    delimiter is kept when it contains `$(` or a backtick, since the shell expands those."""
+    """Remove heredoc bodies. `<<` is recognised only outside quotes and outside `$(( ))`. The `$(( ))`
+    scan counts parentheses and does not follow quotes, so a quoted `)` inside it ends it early and
+    a later `<<` is then read as a heredoc whose body is removed. A body with an unquoted delimiter
+    is kept when it contains `$(` or a backtick, since the shell expands
+    those, and a body whose delimiter line never comes is kept as well."""
     out = []
     pending = []
     quote = None
@@ -134,6 +154,19 @@ def strip_heredocs(cmd):
             if c == "'":
                 quote = None
             i += 1
+            continue
+        if cmd.startswith("$((", i):
+            depth, j = 0, i + 1
+            while j < n:
+                if cmd[j] == "(":
+                    depth += 1
+                elif cmd[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            out.append(cmd[i:j + 1])
+            i = j + 1
             continue
         if quote == '"':
             if c == "\\" and i + 1 < n:
@@ -156,10 +189,12 @@ def strip_heredocs(cmd):
             continue
         if c == "\n" and pending:
             out.append(c)
-            end = skip_bodies(cmd, i + 1, [(d, w) for d, w, _ in pending])
+            end, open_at = skip_bodies(cmd, i + 1, [(d, w) for d, w, _ in pending])
             body = cmd[i + 1:end]
             if any(not q for _, _, q in pending) and ("$(" in body or "`" in body):
                 out.append(body)
+            elif open_at is not None:
+                out.append(cmd[open_at:end])
             pending = []
             i = end
             continue
@@ -190,6 +225,36 @@ def tokenize(text):
         return list(lex)
     except ValueError:
         return text.split()
+
+
+def code_strings(tokens):
+    """The strings the shell runs as code: the argument of `sh -c` (and the other shells) and the
+    words after `eval` up to the next operator."""
+    found = []
+    for i, t in enumerate(tokens):
+        if os.path.basename(t) in SHELLS:
+            for j in range(i + 1, len(tokens) - 1):
+                o = tokens[j]
+                if o.startswith("-") and not o.startswith("--") and "c" in o:
+                    found.append(tokens[j + 1])
+                    break
+        elif t == "eval":
+            words = []
+            for w in tokens[i + 1:]:
+                if w in OPERATORS:
+                    break
+                words.append(w)
+            found.append(" ".join(words))
+    return found
+
+
+def expand(tokens, depth=MAX_DEPTH):
+    """The tokens followed by the tokens of every string they run as code, to `depth` levels."""
+    out = list(tokens)
+    if depth > 0:
+        for s in code_strings(tokens):
+            out.extend(expand(tokenize(strip_heredocs(s)), depth - 1))
+    return out
 
 
 def is_gated(tokens):
@@ -327,7 +392,7 @@ def main():
         cmd = cmd.replace("\\\n", "")
         if FLAG_PREFIX not in QUOTE_RE.sub("", cmd):
             return 0
-        tokens = tokenize(strip_heredocs(cmd))
+        tokens = expand(tokenize(strip_heredocs(cmd)))
         if not is_gated(tokens):
             return 0
     except Exception:

@@ -320,6 +320,30 @@ class GuardTests(Base):
         rc, _ = self.guard({"command": "tail -5 /private/tmp/x/tasks/abc.output"}, tool="Bash")
         self.assertEqual(rc, 2)
 
+    def test_taskoutput_bash_reads_blocked(self):
+        for cmd in ("cat /tmp/x/tasks/a1.output",
+                    "tail -n 5 tasks/a1.output",
+                    'grep foo "/p/tasks/a1.output"',
+                    "python3 -c \"print(open('/p/tasks/a1.output').read())\"",
+                    "wc -l < /p/tasks/a1.output",
+                    "cd /p && head tasks/a1.output"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.guard({"command": cmd}, tool="Bash")[0], 2)
+
+    def test_taskoutput_bash_non_reads_allowed(self):
+        for cmd in ("git add tasks/a1.output",
+                    "rm /p/tasks/a1.output",
+                    "ls -la /p/tasks/a1.output",
+                    "echo done > /p/tasks/a1.output",
+                    "cat mytasks/a1.output",
+                    "cat tasks/a1.outputs",
+                    "cat tasks/a1.output.bak",
+                    "cat tasks/x/a1.output",
+                    "cat notes.txt; rm tasks/a1.output"):
+            with self.subTest(cmd=cmd):
+                rc, err = self.guard({"command": cmd}, tool="Bash")
+                self.assertEqual(rc, 0, err)
+
     def test_malformed_stdin_fails_open(self):
         for bad in ("", "not json", "{\"tool_name\": "):
             p = self.run_script("guard.py", bad)

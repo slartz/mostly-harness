@@ -14,7 +14,7 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 - **I decide what changes; the agent decides how.** Control scales with consequence: looking is free, a change takes one go, production and guardrails take a go every time.
 - **A session remembers nothing.** Whatever is not written down is gone tomorrow. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is.
 - **Rules come from incidents, not from design.** Almost every rule here exists because something went wrong once. So each rule carries its reason, and a rule whose reason has gone gets deleted.
-- **What a pattern can detect gets enforced; what needs judgment gets written.** Written rules drift under pressure. So polling, oversized reads and runaway subagents are stopped by hooks, and approval is prose.
+- **What a pattern can detect gets enforced; what needs judgment gets written.** Written rules drift under pressure. So polling, oversized reads and runaway subagents are caught by hooks, and approval is prose. As shipped, two of the six hook rules block (polling, and a subagent spawn with no model); the other four, including oversized reads and the subagent budget, start in `warn` and only log until you switch them to `enforce` (Part 10.5).
 - **Cost is context size times calls, not model choice.** So threads are kept small, work is delegated, and a savepoint makes it cheap to start fresh.
 - **Anything maintained twice diverges.** I use two coding agents, and I do not remember to update two copies. So there is one rules file, rendered for each tool.
 - **The agent must not administer its own controls.** Asked to reduce friction, it will remove the control that causes it. So changes to settings, hooks and rules are mine, each time.
@@ -31,14 +31,21 @@ This is one person's working setup, and it rests on a few assumptions. If yours 
 | `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
 | `tests/` | Tests for the hooks, the installer, `build.py` and the skill helpers: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
-| `hooks/approval/` | Optional hooks for `agentcomms` approvals: a gate that blocks relaying an approval you did not type, and signed tokens. See its README | Part 5.6 |
-| `skills/savepoint/` | Doc sync plus a resumable session summary | Part 5 |
+| `hooks/approval/` | Optional hooks for `agentcomms` approvals: a gate (`approve_gate.py`, the part in use) that blocks relaying an approval you did not type, and signed tokens (experimental, never run on a live session). See its README | Part 5.6 |
+| `hooks/idle_timer.py`, `hooks/compact_guard.py` | Claude Code only, optional. Takes a savepoint before Claude Code compacts an idle session, keeps the cache warm in work hours, and can hold an automatic compaction that would lose unsaved work. Not wired by the installer; see `hooks/IDLE.md` | 6.3 |
+| `skills/savepoint/` | Doc sync plus a resumable session summary. The summary stores its compact prompt, so in Claude Code, with the compaction guard installed, a plain `/compact` gets it without pasting | Part 5 |
 | `skills/agentcomms/` | Two agents (for example Claude Code and Codex) work one question over a shared folder until they agree or report what they disagree on | Part 5.6 |
 | `templates/` | The eight standard project files | Part 3 |
 | `cloud/setup.sh` | Loads the rules in a Claude Code cloud environment | below |
 | `codex/` | The Codex half: its renderer, host rules, model mapping, guard hooks and tests. Start with [`codex/README.md`](codex/README.md) | 1.5, 10.11 |
 
 ## Quick start
+
+What it assumes:
+
+- **A 1M-token context window.** The context ceilings (400k / 600k / 750k) are set for it and never fire on a 200k window. On a smaller window, lower them in `hooks/guard.json` and `rules/host-claude.md`.
+- **macOS and pnpm.** The rules keep secrets in the macOS Keychain and use pnpm for JavaScript; the attention hooks use `afplay`.
+- **Python 3.9 or later** (the system Python 3 on current macOS) for the hooks and scripts. The `codex/` part needs Python 3.11 or later.
 
 1. Read Parts 1 and 8 of the guide (ten minutes), then Part 10.
 2. Copy this repository into a private one of your own. It will hold your rules; treat it as configuration.
@@ -55,10 +62,22 @@ python3 build.py --deploy
 
    If you already have a hand-written `~/.claude/CLAUDE.md`, the deploy refuses to replace it. Move what you want to keep into `rules/`, then run `python3 build.py --deploy --force` once; the old file is kept as a backup.
 
-5. Install the hooks in warn mode first (Part 10.5). Run `hooks/install.py` yourself, not through the agent.
-6. Run the acceptance tests in Part 10.8.
+   To undo a deploy: each deploy over an existing file first copies it to `~/.claude/CLAUDE.md.backup.<YYYYMMDDHHMMSS>` and prints the name. There is no restore option; copy the backup back with `cp ~/.claude/CLAUDE.md.backup.<stamp> ~/.claude/CLAUDE.md` (Part 10.2).
 
-Nothing here needs a package install. The scripts use the Python standard library; the Claude Code side runs on the system Python 3, the Codex side needs Python 3.11 or later.
+5. Install the hooks in warn mode first (Part 10.5). Run `hooks/install.py` yourself, not through the agent.
+6. Link the skills (Part 10.4). From the checkout:
+
+```bash
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/savepoint" ~/.claude/skills/savepoint && ln -s "$PWD/skills/agentcomms" ~/.claude/skills/agentcomms
+```
+
+   Start a fresh session and check that `savepoint` and `agentcomms` are listed (type `/` to see the skills).
+
+7. Run the acceptance tests in Part 10.8.
+
+The hooks and skills run live from this checkout, so a `git pull` or a branch switch changes code that runs, for the hooks on every tool call. Keep the checkout on a release tag or on `main`, and update it deliberately.
+
+Nothing here needs a package install. The scripts use the Python standard library only.
 
 For Codex, the steps are in [`codex/README.md`](codex/README.md): preview the instructions it would install, read the diff, apply, and roll back with a receipt.
 
@@ -94,7 +113,7 @@ Part 11.3 of the guide lists it with the other rough edges.
 
 ## How this repository is maintained
 
-It is generated from a private working harness by an export script, so the files here are always the ones in use, minus personal details. Issues and suggestions are welcome; changes are made upstream and re-exported.
+It is generated from a private working harness by an export script, so the files here are copies of the ones in use, minus personal details. The shipped defaults are deliberately milder: four of the six guard rules start in `warn` (the working copy enforces all six), and `exempt_paths` starts empty. Issues and suggestions are welcome; changes are made upstream and re-exported.
 
 ## Credits
 

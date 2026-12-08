@@ -37,6 +37,8 @@ c = lambda k: re.sub(r"[^A-Za-z0-9_-]", "", str(d.get(k) or ""))
 print(c("session_id") or "nosession", c("tool_name"))' 2>/dev/null)
 EOF
 SESSION="${SESSION:-nosession}"
+# Silent while the idle timer has woken this session (see ../IDLE.md).
+[ -e "$HOME/.claude/hooks/state/idle-quiet-$SESSION" ] && exit 0
 
 bash "$DIR/kill-escalation.sh" "$SESSION" </dev/null >/dev/null 2>&1
 play Pop </dev/null >/dev/null 2>&1 &

@@ -1,7 +1,8 @@
-"""Tests for hooks/attention/escalation.sh and kill-escalation.sh. Stdlib only, Python 3.9.
+"""Tests for hooks/attention/escalation.sh, kill-escalation.sh and stop-sound.sh. Stdlib only, Python 3.9.
 
-Each test gets its own TMPDIR (where the PID files live) and a stub `afplay` first on PATH
-that only logs what it would play. Every process a test starts is killed in tearDown.
+Each test gets its own TMPDIR (where the PID files live), its own HOME (where the idle timer's
+quiet marker lives) and a stub `afplay` first on PATH that only logs what it would play.
+Every process a test starts is killed in tearDown.
 """
 import json
 import os
@@ -15,6 +16,7 @@ import unittest
 HOOKS = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "attention"))
 ESC = os.path.join(HOOKS, "escalation.sh")
 KILL = os.path.join(HOOKS, "kill-escalation.sh")
+STOP = os.path.join(HOOKS, "stop-sound.sh")
 
 
 def alive(pid):
@@ -48,9 +50,11 @@ class AttentionTests(unittest.TestCase):
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.tmpdir)
         os.makedirs(self.bin)
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
         self.afplay_log = os.path.join(self.tmp, "afplay.log")
         self.stub("afplay", 'echo "$1" >> "$AFPLAY_LOG"\n')
-        self.env = dict(os.environ, TMPDIR=self.tmpdir + "/", AFPLAY_LOG=self.afplay_log,
+        self.env = dict(os.environ, TMPDIR=self.tmpdir + "/", AFPLAY_LOG=self.afplay_log, HOME=self.home,
                         PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))
         self.env.pop("CLAUDE_ESCALATION_SCALE", None)
         self.pids = set()
@@ -76,6 +80,7 @@ class AttentionTests(unittest.TestCase):
             p.wait()
         # The detached initial Pop may still be running; let it finish before removing its log dir.
         until(lambda: subprocess.run(["pgrep", "-f", ESC], capture_output=True).returncode != 0)
+        until(lambda: subprocess.run(["pgrep", "-f", STOP], capture_output=True).returncode != 0)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     @staticmethod
@@ -192,6 +197,48 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmpdir), ["claude-escalation-xy.pid"])
         self.run_sh(KILL, json.dumps({"session_id": "../x y"}))
         self.assertFalse(os.path.exists(self.pidfile("xy")))
+
+    def quiet(self, session):
+        state = os.path.join(self.home, ".claude", "hooks", "state")
+        os.makedirs(state, exist_ok=True)
+        open(os.path.join(state, f"idle-quiet-{session}"), "w").close()
+
+    def test_escalation_silent_with_quiet_marker(self):
+        env = dict(self.env, CLAUDE_ESCALATION_SCALE="0.001")
+        self.quiet("sessQ")
+        p = self.run_sh(ESC, json.dumps({"session_id": "sessQ", "tool_name": "Bash"}), env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        time.sleep(0.5)
+        self.assertFalse(os.path.exists(self.pidfile("sessQ")))
+        self.assertEqual(self.sounds(), [])
+        self.start("sessL", env=env)  # another session, no marker: audible
+        self.assertTrue(until(lambda: self.sounds().count("Hero") == 6))
+        self.assertEqual(self.sounds().count("Pop"), 1)
+
+    def test_stop_sound_plays_purr_and_cancels_escalation(self):
+        pid = self.start("sessS")
+        p = self.run_sh(STOP, json.dumps({"session_id": "sessS"}))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(until(lambda: not alive(pid)))
+        self.assertFalse(os.path.exists(self.pidfile("sessS")))
+        self.assertTrue(until(lambda: "Purr" in self.sounds()))
+
+    def test_stop_sound_silent_with_quiet_marker(self):
+        pid = self.start("sessQ")
+        self.quiet("sessQ")
+        p = self.run_sh(STOP, json.dumps({"session_id": "sessQ"}))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(until(lambda: not alive(pid)))
+        self.assertFalse(os.path.exists(self.pidfile("sessQ")))
+        time.sleep(0.5)
+        self.assertNotIn("Purr", self.sounds())
+
+    def test_stop_sound_bad_stdin_exits_0(self):
+        for bad in ("", "not json", "[1, 2]"):
+            p = self.run_sh(STOP, bad)
+            self.assertEqual(p.returncode, 0, bad)
+            self.assertEqual(p.stderr, "", bad)
+        self.assertTrue(until(lambda: self.sounds().count("Purr") == 3))
 
     def test_missing_afplay_is_not_an_error(self):
         # /usr/bin holds the real afplay, so build a PATH with only the tools the scripts use.

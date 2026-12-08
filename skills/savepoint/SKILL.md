@@ -34,7 +34,8 @@ If the guidance says not to commit or not to push, skip step 7 accordingly.
 Detect the mode from the invocation wording:
 
 - **Without compacting** — "without compacting", "no compact", "we keep going",
-  or similar: run steps 1–7 and 9, **skip step 8** (no compact prompt). The
+  or similar: run steps 1–7 and 9, **skip step 8** (the compact prompt is not
+  printed; it is still stored in the summary file, step 5). The
   summary still lists itself in `chain:`, so the next savepoint's compact
   prompt covers it. This is the after-every-big-step mode. **Only while
   context is under the 400k soft ceiling** — a savepoint without a compact is not
@@ -133,6 +134,11 @@ project docs must be able to resume): state of work, key decisions with
 rationale, files touched, next steps, gotchas/landmines, and any
 guidance-emphasized detail. Not a transcript; not a tweet.
 
+**Compact prompt section — `## Compact prompt`**, in every mode, placed just
+before `## Confirm before acting`. It holds step 8's prompt, filled in, inside
+a fenced code block. Stored in the file, a later compaction can use it without
+anyone pasting it (for example through a pre-compaction hook).
+
 **Required last section — `## Confirm before acting`.** The summary is a
 secondary source: a resuming session cannot ask what it meant, and anything
 wrong or missing is invisible. So list 2–4 concrete checks whose output proves
@@ -182,6 +188,9 @@ cache/sessions/<filename> (and <older chained filenames>), then run its
 "Confirm before acting" checks and reconcile any drift with the user before
 continuing.
 ```
+
+Print it exactly as stored in the summary's `## Compact prompt` section
+(step 5).
 
 The `post-savepoint` marker is what lets the next savepoint detect that a
 compact happened; the chain ensures earlier uncompacted savepoints are not

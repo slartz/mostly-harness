@@ -4,7 +4,7 @@ Use this directory to preview the instructions Codex will read, inspect the exac
 
 ## Preview the instructions
 
-Use an existing, disposable home directory for your first preview. The shared rules in your checkout must match the bytes committed at its current revision.
+The harness assumes the default Codex layout, `~/.codex`, and ignores `CODEX_HOME`. The `--home` option takes the parent of `.codex`. If your client uses a custom location, compare its path with the target in the plan before applying. Use an existing, disposable home directory for your first preview. The shared rules in your checkout must match the bytes committed at its current revision.
 
 ```sh
 trial_home=$(mktemp -d)

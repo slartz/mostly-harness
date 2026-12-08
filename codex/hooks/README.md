@@ -10,7 +10,7 @@ These optional local hooks reinforce the guard appendix rendered into Codex's in
 | PDF reads | Recognized readers require pages. The instructions recommend at most 20 pages per call. The hook checks for a range argument, with no range-length validation. |
 | Child response budget | At 150 recorded response updates, a verified child can use the allowlisted write, edit and report tools. Enforcement requires live caller attribution. |
 | Rereads | Within 60 minutes, a verified caller's second unchanged unbounded read is denied. The same input can be retried within 120 seconds after denial if compaction lost the content. Enforcement requires live caller attribution. |
-| Context nudges | The soft ceiling is 300k fresh input tokens and the hard ceiling is 500k. A reliable reported context window caps them at 70% and 90% of that window, respectively. At the soft ceiling the hook recommends a savepoint and compaction, once per additional 100k tokens. At the hard ceiling it asks the model to finish the current request and pause new work. |
+| Context nudges | The soft ceiling is 300k input tokens and the hard ceiling is 500k. Both use the latest input count, which already includes cached tokens. A reliable reported context window caps them at 70% and 90% of that window, respectively. At the soft ceiling the hook recommends a savepoint and compaction, once per additional 100k tokens. At the hard ceiling it asks the model to finish the current request and pause new work. |
 
 Unknown readers, arbitrary shell scripts and tools outside the local hook path depend on the instruction fallback. This is a productivity aid. Keep Codex's own security controls in place.
 
@@ -28,7 +28,7 @@ Review the plan, including its exact `PreToolUse` and `UserPromptSubmit` command
 python3 hooks/install.py apply --plan cache/guard-plan.json
 ```
 
-The installer targets `~/.codex/config.toml`, or `.codex/config.toml` under the preview's explicit `--home`. Use a home outside the harness checkout and Claude's settings directories. The installer appends a marked block with both handlers after checking for source and target drift. Codex can load inline and JSON hooks from the same layer and may warn when both are present. [Codex hook discovery](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks)
+The hook installer assumes the default Codex layout and ignores `CODEX_HOME`. It targets `~/.codex/config.toml` by default. With `--home DIR` it targets `DIR/.codex/config.toml`, so pass the parent of `.codex`. If your client uses a custom location, check that the preview targets the config it actually loads. Use a home outside the harness checkout and Claude's settings directories. The installer appends a marked block with both handlers after checking for source and target drift. Codex can load inline and JSON hooks from the same layer and may warn when both are present. [Codex hook discovery](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks)
 
 Preview or apply the instructions separately with [the main Codex harness](../README.md).
 

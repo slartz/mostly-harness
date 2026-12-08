@@ -307,6 +307,43 @@ class GateTest(unittest.TestCase):
         cmd = "cat <<EOF\n$(" + OWNER_CMD + ")\nEOF"
         self.assert_blocked(self.run_gate(cmd), 'is not "approve push"')
 
+    def test_nested_shell_string_gated(self):
+        inner = COMMS + " owner S1 --agent claude --approve push --target x"
+        cmds = ['bash -c "%s"' % inner, "sh -c '%s'" % inner, 'zsh -lc "%s"' % inner,
+                'eval "%s"' % inner, "bash -c \"sh -c '%s'\"" % inner]
+        for text in ["ok", "approve commit"]:
+            self.write([user(text)])
+            for cmd in cmds:
+                with self.subTest(text=text, cmd=cmd):
+                    self.assert_blocked(self.run_gate(cmd), 'is not "approve push"')
+        self.write([user("ok", delta=timedelta(minutes=-5)), user("approve push")])
+        for cmd in cmds:
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(self.run_gate(cmd))
+        self.assertTrue(all("gate allowed keyword=push " in line for line in self.log_lines()[-len(cmds):]))
+
+    def test_mention_inside_message_not_gated(self):
+        self.write([user("ok")])
+        msg = COMMS + ' post S1 --agent claude --summary "we discussed --approve push"'
+        for cmd in (msg, "bash -c '%s'" % msg):
+            with self.subTest(cmd=cmd):
+                self.assert_untouched(self.run_gate(cmd))
+
+    def test_arithmetic_shift_is_not_a_heredoc(self):
+        self.write([user("ok")])
+        self.assert_blocked(self.run_gate("echo $((1<<2))\n" + OWNER_CMD), 'is not "approve push"')
+
+    def test_unterminated_heredoc_body_still_gated(self):
+        self.write([user("ok")])
+        for opener in ("cat <<'EOF'\n", "cat <<EOF\n"):
+            with self.subTest(opener=opener):
+                self.assert_blocked(self.run_gate(opener + OWNER_CMD), 'is not "approve push"')
+
+    def test_terminated_quoted_heredoc_with_relay_not_gated(self):
+        self.write([user("ok")])
+        cmd = COMMS + " post S1 --agent claude --body-file - <<'EOF'\n" + OWNER_CMD + "\nEOF\necho done"
+        self.assert_untouched(self.run_gate(cmd))
+
     def test_block_logs_one_line_without_command(self):
         self.write([user("ok")])
         self.assert_blocked(self.run_gate())

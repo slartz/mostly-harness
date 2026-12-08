@@ -5,7 +5,8 @@ Wired from ~/.claude/settings.json as a PreToolUse hook with matcher ".*".
 Applies to the main session AND every subagent (hooks are global).
 
 Rules (each independently switchable in guard.json: "enforce" | "warn" | "off"):
-  taskoutput  Read/Bash on a background task's .output transcript (the polling loop).
+  taskoutput  Read of a background task's .output transcript, or a Bash command that reads one
+              (the polling loop).
   agentmodel  Agent spawn without an explicit `model` (house rule), unless the agent type's own
               definition in ~/.claude/agents or <cwd>/.claude/agents sets `model:`.
   readsize    Read of a large file with no `limit` or `pages` (images exempt).
@@ -47,6 +48,40 @@ DEFAULTS = {
 }
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+TASK_OUTPUT_RE = re.compile(r"(?<![^/\s'\"=])tasks/[^/\s'\"]+\.output(?=$|[\s'\";|&)<>])")
+READERS = frozenset("cat head tail less more sed awk grep egrep fgrep rg strings nl tac cut jq "
+                    "python python3 perl ruby node".split())
+
+
+def reads_task_output(cmd):
+    """True if a simple command reads tasks/<name>.output: a reading program among the words before
+    the path, or the path as the target of `<`. Separators inside quotes do not split a command."""
+    for m in TASK_OUTPUT_RE.finditer(cmd):
+        start = m.start()
+        while start > 0 and cmd[start - 1] not in " \t\n'\"<>=()`":
+            start -= 1
+        seg, quote, i = 0, None, 0
+        while i < start:
+            c = cmd[i]
+            if quote:
+                if c == quote:
+                    quote = None
+                elif c == "\\" and quote == '"':
+                    i += 1
+            elif c == "\\":
+                i += 1
+            elif c in "'\"":
+                quote = c
+            elif c in "\n;|" or cmd.startswith("&&", i):
+                seg = i + (2 if cmd.startswith(("&&", "||"), i) else 1)
+            i += 1
+        prefix = cmd[seg:start]
+        before = prefix.rstrip(" \t'\"")
+        if before.endswith("<") and not before.endswith("<<"):
+            return True
+        if any(os.path.basename(w) in READERS for w in re.split(r"[\s()`'\"$=]+", prefix)):
+            return True
+    return False
 
 
 def load_conf():
@@ -173,7 +208,7 @@ def main():
 
     # 1. Polling a background task's output transcript.
     if (tool == "Read" and re.search(r"/tasks/[^/]+\.output$", path)) or (
-        tool == "Bash" and re.search(r"tasks/[^\s'\"]+\.output", cmd)
+        tool == "Bash" and reads_task_output(cmd)
     ):
         if decide(conf, "taskoutput", agent, tool, path or cmd[:120],
                   "Task .output files are the child's full transcript, and reading one per turn is a polling "

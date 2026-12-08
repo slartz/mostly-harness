@@ -64,6 +64,10 @@ link stays a link.
 `install.py` must be run by the owner: the auto-mode classifier blocks Claude from
 editing `~/.claude/settings.json` or writing under `~/.claude/hooks`.
 
+The installed entries run the scripts live from this checkout, so a `git pull` or a branch
+switch changes code that runs on every tool call. Keep the checkout on a release tag or on
+`main`, and update it deliberately.
+
 ## Why these six
 
 From 45 days of transcripts: two-thirds of spend was cache reads of 200k–1M
@@ -72,3 +76,18 @@ subagent Reading a task output file 240 times in ten minutes; every one of the
 631 oversized Reads was unbounded; 18% of Read volume was re-reads of
 unchanged files; the median subagent made 23 calls but the top ten made
 242–613 at 400k–684k context, returning as little as 392 characters.
+
+## Idle timer and compaction guard (Claude Code only)
+
+Separate from the guard above, and not wired by `install.py`: the settings entries are in
+`IDLE.md`, with the full description, every setting and the limits.
+
+| File | Event | Purpose |
+|---|---|---|
+| `idle_timer.py` | Stop (`asyncRewake`), UserPromptSubmit | Savepoint wake after an idle delay, then keep-warm ticks in work hours |
+| `compact_guard.py` | PreCompact (`auto`, `manual`) | `check` holds or annotates a compaction (mode `off`, `log` or `block`); `rewake` wakes the session to save after a hold |
+| `idle_lib.py` | — | Shared code: config, log, transcript analysis, lock, markers |
+| `idle.json` | — | Settings for both; a missing or unreadable file turns both off |
+
+Log of every decision: `~/.claude/hooks/state/idle.log`. Start the guard in `log` and move it
+to `block` after reading the log for a few days.

@@ -12,9 +12,11 @@ have the other session act on it. The agent in the session he typed in relays it
 | Piece | File | Needs | What it does |
 |-------|------|-------|--------------|
 | **The gate** | `approve_gate.py` | one settings entry | `PreToolUse` hook on Bash. Blocks `comms.py owner … --approve <keyword>` unless the owner's latest typed message in this session is exactly `approve <keyword>`, at most 30 minutes old. No key, no password. |
-| **Signed tokens** (optional) | `approve_capture.py`, `approve_verify.py`, `approval_keygen.sh` | a key pair and one settings entry | `UserPromptSubmit` hook that writes a signed token when the owner types `approve <keyword>`; a verifier the other side can run. Useful only when the receiving side wants to check for itself. |
+| **Signed tokens** (optional, experimental) | `approve_capture.py`, `approve_verify.py`, `approval_keygen.sh` | a key pair and one settings entry | `UserPromptSubmit` hook that writes a signed token when the owner types `approve <keyword>`; a verifier the other side can run. Useful only when the receiving side wants to check for itself. |
 
-The gate is the one to start with. The signed tokens add nothing on this side once the gate is on.
+The gate is the one to start with, and the part in use. Signed tokens are experimental: they are covered
+by tests with throwaway keys but have never run on a live session. They add nothing on this side once the
+gate is on.
 
 ## The gate
 
@@ -30,8 +32,10 @@ The gate is the one to start with. The signed tokens add nothing on this side on
 - **Flag spellings.** The gate recognises `--approve` and every prefix of it down to `--ap`, each also
   as `<flag>=<keyword>`. The helper refuses abbreviated options, so only the full flag creates an
   approval. The flag is recognised when it is written in the command, including when quotes, a
-  backslash or a line continuation split the word. A flag built from a shell variable or a command
-  substitution is not followed.
+  backslash or a line continuation split the word, and inside a command string the shell runs: the
+  string after `sh -c` (also `bash`, `zsh`, `dash`, `ksh`) and the words after `eval`, three levels
+  deep. A flag built from a shell variable or a command substitution is not followed, nor is one in
+  a script file or passed to another interpreter or a remote shell (`python -c`, `ssh host …`).
 - A typed approval is not spent by the gate: it stays usable until the owner types something else or
   30 minutes pass. Single use is enforced on the receiving side by `comms.py approved` and `done`.
 - Every pass and every block writes one line to `~/.claude/hooks/state/approval.log`.
@@ -45,8 +49,8 @@ In the `PreToolUse` list in `~/.claude/settings.json`:
   "command": "[ -f ~/claude-harness/hooks/approval/approve_gate.py ] || exit 0; exec python3 ~/claude-harness/hooks/approval/approve_gate.py"}]}
 ```
 
-Tested live on 2026-11-27: a relay-shaped command without a typed approval was blocked with the phrase
-to type. Seen live on 2026-11-30: the gate passed a typed `approve commit` and a typed `approve push`.
+Seen working on a live session: a relay-shaped command without a typed approval is blocked with the
+phrase to type, and a typed `approve commit` or `approve push` lets the relay through.
 To remove the gate, delete this entry.
 
 ## What it stops, and what it does not
@@ -55,27 +59,36 @@ To remove the gate, delete this entry.
   another agent told it to; and approval text that arrives from a subagent, another session or a
   scheduled task.
 - **Does not stop:** an agent that deliberately works around it, for example by writing the message
-  file without the script, building the flag from a shell variable, hiding the command inside
-  another script, or editing the transcript.
+  file without the script, building the flag from a shell variable or a command substitution,
+  hiding the command inside a script file, passing it to another interpreter or a remote shell
+  (`python -c`, `ssh host …`), editing the transcript, or a crafted `$(( ))` with a quoted `)` that
+  makes a later `<<` look like a heredoc, so the lines after it are not checked (the gate's scan does
+  not follow quotes there). A command string given to `sh -c` (and
+  the other shells above) or to `eval` is checked like the command itself.
   Everything under the user's account is writable by the agent's shell. A control the agent cannot cross
   sits elsewhere: branch protection or required review on the git host, push credentials kept off the
   machine, or the sandbox.
 - **Does not cover the other side.** The receiving agent still trusts what was relayed, unless signed
   tokens are set up and it has a verifier.
-- **The receiving tool's own review still has the last word.** Live tests on 2026-11-30, with Codex as
-  the receiving side: a relayed `commit` worked, and a relayed `push` to a private repository worked
-  end to end. The gate passed the typed approval, the receiving agent checked the repository's
+- **The receiving tool's own review still has the last word.** Seen working on live sessions, with
+  Codex as the receiving side: a relayed `commit`, and a relayed `push` to a private repository end
+  to end. The gate passed the typed approval, the receiving agent checked the repository's
   visibility itself, its `comms.py approved` check succeeded, its host's automatic approval review
-  allowed the command, and it recorded the use. An earlier attempt had been refused by that same
-  review before Git ran: the destination had been described to it, wrongly, as a public repository,
-  so it treated the push as a publication and would not accept an approval it could only see in a
-  relayed file. State a destination's visibility from a check (`gh repo view --json visibility`), not
+  allowed the command, and it recorded the use. The same review refuses a push before Git runs when
+  the destination is described to it as a public repository: it treats the push as a publication
+  and will not accept an approval it can only see in a relayed file. State a destination's visibility from a check (`gh repo view --json visibility`), not
   from its name, and expect a receiving tool to refuse a relayed approval for anything it considers
   publishing. Not tested: a relayed push to a repository that really is public, and whether a signed
   token would change that review's answer.
-- **Depends on undocumented transcript fields** (`origin.kind`, `queued_command`). Checked against a real
-  transcript on 2026-11-27. If a Claude Code update changes them, the gate blocks and says so; it does
-  not fail open.
+- **Depends on undocumented transcript fields** (`origin.kind`, `queued_command`), checked against a
+  real transcript. The gate reads the last 2 MB of the transcript and skips every line that is not a
+  JSON object, every record that is not a `user` record with text content or a `queued_command`
+  attachment, and every record whose `origin.kind` is not `human` (a missing `origin` included). The
+  last record left is the owner's latest typed message. It blocks when no record is left, when that
+  record's text is not `approve <keyword>`, or when its timestamp is missing or invalid. So if a
+  Claude Code update changes these fields so that no typed message is recognised, every relay is
+  blocked. If it changes them so that only newer typed messages go unrecognised, an older `approve
+  <keyword>` that is still under 30 minutes old counts as the latest and lets the relay through.
 
 ## Signed tokens (optional)
 
@@ -113,13 +126,15 @@ hook event as a typed one, but its transcript record says so, and no token is wr
    waits up to two seconds for it), and whether the passphrase dialog appears from a hook process.
 
 Using a token in a session: the side the owner spoke to posts the approval with the token; the other
-side checks both before acting:
+side checks both before acting. The target names both the revision and the destination. The helpers
+are not on `PATH`: `comms.py` is in the `agentcomms` skill folder (shown where Claude Code links it; the
+other tool uses its own path), and `<harness>` is your checkout of this repository.
 
 ```
-comms.py owner SESSION --agent NAME --open 0 --summary "…" --approve push --target <revision> --token-file <token file>
-comms.py approved SESSION push --agent PEER          # prints the approval number, the target and the token file
-approve_verify.py SESSION/TOKEN-NNN.json --keyword push
-comms.py done SESSION --agent PEER --approval NNN --keyword push --result "pushed abc1234"
+python3 ~/.claude/skills/agentcomms/scripts/comms.py owner SESSION --agent NAME --open 0 --summary "…" --approve push --target "abc1234 to origin main" --token-file <token file>
+python3 ~/.claude/skills/agentcomms/scripts/comms.py approved SESSION push --agent PEER   # prints the approval number, the target and the token file
+python3 <harness>/hooks/approval/approve_verify.py SESSION/TOKEN-NNN.json --keyword push
+python3 ~/.claude/skills/agentcomms/scripts/comms.py done SESSION --agent PEER --approval NNN --keyword push --result "pushed abc1234 to origin main"
 ```
 
 The other tool needs the public key (`~/.claude/hooks/approval-pub.pem`) and its own verifier.
