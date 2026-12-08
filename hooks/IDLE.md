@@ -28,7 +28,7 @@ is away during work hours, and can hold an automatic compaction that would lose 
   `A summary should be waiting from about HH:MM if the computer stays awake: send any message to
   continue from it, no need for /compact.` (now plus `compact_after_minutes`); below it, `This session is under Nk, so it will
   not be compacted while idle.` The minimum is `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` if set and
-  numeric, else `idle_compact_min`, else 200000. A savepoint wake that no tick will follow
+  numeric, else `idle_compact_min` (default 300000). A savepoint wake that no tick will follow
   (`ticks` is 0, or the next wake would fall outside work hours) asks the model to put the same
   note just above the compact prompt.
 - `idle_timer.py` (`UserPromptSubmit`): when the owner types a prompt, removes the quiet marker
@@ -139,7 +139,10 @@ hours); after the last tick the session idles until Claude Code compacts it, fro
 
 ## Settings entries
 
-`<harness>` is the checkout path.
+`<harness>` is the checkout path. Each command starts with `[ -f <file> ] || exit 0`, so a moved or
+deleted checkout lets the hook pass: a bare `python3 <missing file>` exits 2, which in these events
+would block every prompt and every compaction, and wake the model with the error after every turn,
+until `settings.json` is edited by hand.
 
 ```json
 {
@@ -147,20 +150,29 @@ hours); after the last tick the session idles until Claude Code compacts it, fro
   "autoCompactWindow": 900000,
   "hooks": {
     "Stop": [{"hooks": [
-      {"type": "command", "command": "python3 <harness>/hooks/idle_timer.py", "asyncRewake": true, "timeout": 3300}
+      {"type": "command", "command": "[ -f <harness>/hooks/idle_timer.py ] || exit 0; exec python3 <harness>/hooks/idle_timer.py", "asyncRewake": true, "timeout": 3300}
     ]}],
     "UserPromptSubmit": [{"hooks": [
-      {"type": "command", "command": "python3 <harness>/hooks/idle_timer.py", "timeout": 10}
+      {"type": "command", "command": "[ -f <harness>/hooks/idle_timer.py ] || exit 0; exec python3 <harness>/hooks/idle_timer.py", "timeout": 10}
     ]}],
     "PreCompact": [{"matcher": "auto", "hooks": [
-      {"type": "command", "command": "python3 <harness>/hooks/compact_guard.py check", "timeout": 30},
-      {"type": "command", "command": "python3 <harness>/hooks/compact_guard.py rewake", "asyncRewake": true, "timeout": 300}
+      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py check", "timeout": 30},
+      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py rewake", "asyncRewake": true, "timeout": 300}
     ]}, {"matcher": "manual", "hooks": [
-      {"type": "command", "command": "python3 <harness>/hooks/compact_guard.py check", "timeout": 30}
+      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py check", "timeout": 30}
     ]}]
   }
 }
 ```
+
+The `env` and `autoCompactWindow` lines are optional, are sized for a 1M-token context window, and
+change Claude Code's own compaction in every session, not only these hooks: on a smaller window, or
+if you do not want that, leave them out. `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` sets the context size
+below which Claude Code does not compact an idle session (the timer also reads it for its note).
+`autoCompactWindow` sets the context size, in tokens, at which Claude Code compacts a busy session
+automatically; 900000 starts that before a 1M window is full, so the compaction is the proactive
+kind the guard can hold. A per-model `autoCompactWindow` (under `modelSettings`) takes precedence
+over the top-level key.
 
 The Stop sound becomes `bash <harness>/hooks/attention/stop-sound.sh` (it replaces
 `~/.claude/hooks/kill-escalation.sh; afplay /System/Library/Sounds/Purr.aiff &`).

@@ -11,7 +11,8 @@ Rules (each independently switchable in guard.json: "enforce" | "warn" | "off"):
               definition in ~/.claude/agents or <cwd>/.claude/agents sets `model:`.
   readsize    Read of a large file with no `limit` or `pages` (images exempt).
   pdf         Read of a .pdf without `pages`.
-  budget      Subagent past its API-call budget — only Write/Edit/SendMessage remain.
+  budget      Subagent past its API-call budget — only the tools in `budget_allowed_after` remain
+              (guard.json: Write/Edit/SendMessage/SubagentHandback).
   reread      Unbounded Read of a file already read, unchanged, in this agent's context.
 
 Exit 2 + stderr = block (the message is shown to the model). Exit 0 = allow.
@@ -258,8 +259,9 @@ def main():
         if n >= conf["budget_calls"]:
             if decide(conf, "budget", agent, tool, f"calls={n}",
                       f"This subagent has made {n} API calls (budget {conf['budget_calls']}). Stop exploring. "
-                      "Only Write/Edit/SendMessage are allowed now: write what you have to your deliverable "
-                      "file and end with your report and the context-health line. If the task is genuinely "
+                      f"Only {'/'.join(map(str, conf['budget_allowed_after']))} are allowed now: write what you "
+                      "have to your deliverable file and end with your report and the context-health line. "
+                      "If the task is genuinely "
                       "unfinished, say exactly what remains so the main agent can re-scope it."):
                 return 2
     return 0

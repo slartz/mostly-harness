@@ -16,7 +16,11 @@ and the SDK-driven scheduled tasks alike.
 Log of every decision: `~/.claude/hooks/state/guard.log`
 (`ENFORCE` = blocked, `WARN` = would have blocked, `NUDGE` = context line injected,
 `DEBUG` = subagent flag, agent id, hook event and tool name, only while `"debug": true`).
-The guard creates the state directory 0700 and the log 0600; existing ones keep their mode.
+`install.py` creates the state directory with the default mode (0755 under the usual umask 022).
+Where the directory or the log is missing, `guard.py` creates the directory 0700 and the log 0600,
+and `context_guard.py` creates both with the default modes (0755 and 0644 under umask 022); an
+existing directory or log keeps its mode. After a normal install the directory is 0755, and the
+log's mode depends on which of the two guards writes first.
 
 ## Rules
 

@@ -382,6 +382,33 @@ class GuardTests(Base):
         for secret in ("tok-1234567890", "CLAUDE_FAKE_TOKEN", marker, "w.txt"):
             self.assertNotIn(secret, log)
 
+    def subagent_over_budget(self, tool, calls=150):
+        sub = os.path.join(self.tmp, "sess1", "subagents", "agent-a1.jsonl")
+        os.makedirs(os.path.dirname(sub))
+        with open(sub, "w") as f:
+            for i in range(calls):
+                f.write(json.dumps({"type": "assistant", "requestId": f"req_{i}"}) + "\n")
+        body = json.loads(self.payload(tool, {"command": "ls"}))
+        body["agent_id"] = "a1"
+        p = self.run_script("guard.py", json.dumps(body))
+        return p.returncode, p.stderr
+
+    def test_budget_message_names_the_configured_tools(self):
+        rc, err = self.subagent_over_budget("Bash")
+        self.assertEqual(rc, 2)
+        self.assertIn("[guard:budget]", err)
+        self.assertIn("Only Write/Edit/SendMessage/SubagentHandback are allowed now", err)
+        self.assertEqual(self.guard_log().count("ENFORCE budget"), 1)
+
+    def test_budget_allows_handback(self):
+        self.assertEqual(self.subagent_over_budget("SubagentHandback")[0], 0)
+
+    def test_budget_message_follows_config(self):
+        self.write_conf(dict(CONF, budget_allowed_after=["Write", "Finish"]))
+        rc, err = self.subagent_over_budget("Bash")
+        self.assertEqual(rc, 2)
+        self.assertIn("Only Write/Finish are allowed now", err)
+
     def test_new_log_and_state_dir_are_private(self):
         self.write_conf(dict(CONF, debug=True))
         self.assertEqual(self.guard({"command": "echo hi"}, tool="Bash")[0], 0)

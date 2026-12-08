@@ -46,7 +46,7 @@ In the `PreToolUse` list in `~/.claude/settings.json`:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command", "timeout": 10,
-  "command": "[ -f ~/claude-harness/hooks/approval/approve_gate.py ] || exit 0; exec python3 ~/claude-harness/hooks/approval/approve_gate.py"}]}
+  "command": "[ -f ~/mostly-harness/hooks/approval/approve_gate.py ] || exit 0; exec python3 ~/mostly-harness/hooks/approval/approve_gate.py"}]}
 ```
 
 Seen working on a live session: a relay-shaped command without a typed approval is blocked with the
@@ -98,13 +98,13 @@ hook event as a typed one, but its transcript record says so, and no token is wr
 1. Create the key. Without a passphrase:
 
    ```bash
-   ~/claude-harness/hooks/approval/approval_keygen.sh
+   ~/mostly-harness/hooks/approval/approval_keygen.sh
    ```
 
    With a passphrase (asked for in a dialog at every approval; then an agent cannot use the key):
 
    ```bash
-   ~/claude-harness/hooks/approval/approval_keygen.sh --passphrase
+   ~/mostly-harness/hooks/approval/approval_keygen.sh --passphrase
    ```
 
 2. Add the hook to `~/.claude/settings.json`, as an entry in the `UserPromptSubmit` list (if the list
@@ -113,13 +113,13 @@ hook event as a typed one, but its transcript record says so, and no token is wr
 
    ```json
    {"hooks": [{"type": "command", "timeout": 90,
-     "command": "[ -f ~/claude-harness/hooks/approval/approve_capture.py ] || exit 0; exec python3 ~/claude-harness/hooks/approval/approve_capture.py"}]}
+     "command": "[ -f ~/mostly-harness/hooks/approval/approve_capture.py ] || exit 0; exec python3 ~/mostly-harness/hooks/approval/approve_capture.py"}]}
    ```
 
 3. Test in a new session: type `approve test`. Expect a line of context naming a token file. Then:
 
    ```bash
-   python3 ~/claude-harness/hooks/approval/approve_verify.py <token file> --keyword test
+   python3 ~/mostly-harness/hooks/approval/approve_verify.py <token file> --keyword test
    ```
 
    Not yet tested on a live session: whether the transcript record exists when the hook runs (the hook

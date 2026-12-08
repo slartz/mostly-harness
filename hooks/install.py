@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Wire the guard hooks into ~/.claude/settings.json (idempotent; backs up first).
 
-Run:  python3 ~/claude-harness/hooks/install.py
-Undo: python3 ~/claude-harness/hooks/install.py --remove
+Run:  python3 ~/mostly-harness/hooks/install.py
+Undo: python3 ~/mostly-harness/hooks/install.py --remove
 
 Each hook command is `[ -f PATH ] || exit 0; exec python3 PATH` with PATH shell-quoted:
 if the checkout is moved or deleted the hook exits 0 (allow) instead of python's exit 2

@@ -1,4 +1,4 @@
-# The Claude Code Harness — A Field Guide
+# Mostly Harness — A Field Guide
 
 *How one CTO's coding-agent setup is built, why each piece exists, and how to build your own (and make it stricter).*
 
@@ -34,7 +34,7 @@ Written 2026-11-24 from the live configuration, and kept in step with it: this r
 Conventions used below:
 
 - **"The owner"** is the person whose harness this is. **"You"** is the reader building their own.
-- `~/claude-harness/` is the name used here for the git repository that holds the harness sources — your own private copy of this one. Call yours anything. The second tool's half is the `codex/` folder of this repository; in the original it is a sibling repository, which is why some text speaks of two repositories.
+- `~/mostly-harness/` is the name used here for the git repository that holds the harness sources — your own private copy of this one. Call yours anything, and keep it anywhere outside `~/.claude` and `~/.codex`. The second tool's half is the `codex/` folder of this repository; in the original it is a sibling repository, which is why some text speaks of two repositories.
 - Each rule is presented as **What** (the rule), **Why** (the incident or reasoning behind it), and **Adapt** (what to change for yourself). The "why" matters more than the wording: a rule you understand is one you will keep tuning; a rule you copied is one you will delete the first time it annoys you.
 
 ---
@@ -105,7 +105,7 @@ The owner alternates between two coding agents: Claude Code and Codex. The first
 The current architecture:
 
 ```
-~/claude-harness/rules/shared.md        tool-neutral rules — roles, not models; no machine paths
+~/mostly-harness/rules/shared.md        tool-neutral rules — roles, not models; no machine paths
         │
         ├── build.py     + rules/host-claude.md + rules/local.md         →  ~/.claude/CLAUDE.md
         │
@@ -120,7 +120,7 @@ What makes it work:
 - **A preview is bound to the source it was built from.** The second tool's renderer records what it rendered from and refuses to apply if the shared file changed after the preview was reviewed.
 - **Both sides go live together**, after both previews have been read.
 - **Corrections flow to the shared source**, whichever tool received them (2.13).
-- **The shared file has a size budget.** The second tool caps its instruction file at 32 KiB, so `build.py --check` prints how many bytes remain for the other side's overlay. The shared file is about 23 KB; the limit is real.
+- **The shared file has a size budget.** The second tool caps its instruction file at 32 KiB, so `build.py --check` prints how many bytes remain for the other side's overlay. The shared file is about 24 KB; the limit is real.
 
 If you run one tool, Part 2 reads exactly the same — you simply have no second renderer. The three-way split of the source (shared / tool / machine) is still worth keeping; 2.17 says why.
 
@@ -130,7 +130,7 @@ If you run one tool, Part 2 reads exactly the same — you simply have no second
 
 `~/.claude/CLAUDE.md` is loaded into every Claude Code session on the machine, before any project file. It is the constitution. The full text is in **Appendix A**; this part walks through it section by section.
 
-One practical point first: **`~/.claude/CLAUDE.md` is a generated file.** Its sources live in a git repository, `~/claude-harness/rules/`, as three files:
+One practical point first: **`~/.claude/CLAUDE.md` is a generated file.** Its sources live in a git repository, `~/mostly-harness/rules/`, as three files:
 
 | File | Holds | Goes to |
 |---|---|---|
@@ -138,7 +138,7 @@ One practical point first: **`~/.claude/CLAUDE.md` is a generated file.** Its so
 | `rules/host-claude.md` | Claude Code specifics: which model plays which role, tool mechanics, context ceilings (2.17) | Claude Code only |
 | `rules/local.md` | Things true only of this machine (2.17) | Claude Code only |
 
-A small script (`build.py`, Appendix F) concatenates them under a "generated — do not edit here" header. It has three modes: `--check` renders in memory, reports sizes and exits non-zero if the deployed file differs; `--preview` writes the render to `cache/preview/` so it can be read before it is live; `--deploy` prints the diff, takes a timestamped backup that is never overwritten, and replaces the file. It refuses to replace a `CLAUDE.md` it did not generate unless you add `--force`, and it writes through a symlink rather than replacing it. That gives you version history, diffs and rollback for the most influential file in your setup — and a one-command answer to "has anyone edited the live file?".
+A small script (`build.py`, Appendix F) concatenates them under a "generated — do not edit here" header. It has four modes: `--check` renders in memory, reports sizes and exits non-zero if the deployed file differs; `--preview` writes the render to `cache/preview/` so it can be read before it is live; `--deploy` prints the diff, takes a timestamped backup that is never overwritten, and replaces the file; `--dist` writes the render without the machine-local file to `dist/CLAUDE.md`, for cloud sessions. It refuses to replace a `CLAUDE.md` it did not generate unless you add `--force`, and it writes through a symlink rather than replacing it. That gives you version history, diffs and rollback for the most influential file in your setup — and a one-command answer to "has anyone edited the live file?".
 
 > **Lesson from the original:** for its first year the source was a single template copied into place by a shell script, and the owner repeatedly edited the live file directly. The repository copy fell behind — at one point by 121 lines, so that running the deploy script would have silently *removed* the supply-chain rule, the no-install policy and the whole agentic section. It happened twice. A generated-file header, a drift check and one sentence ("rule edits go to `rules/` only") fixed what good intentions had not. A stricter setup also makes the deployed copy read-only (Part 9).
 
@@ -586,7 +586,7 @@ A skill is a folder with a `SKILL.md`: front-matter (`name`, `description`) and 
 The harness keeps skill sources in the harness repository and **symlinks** them into `~/.claude/skills/`, the same source-of-truth pattern as the global rules:
 
 ```
-~/.claude/skills/savepoint  ->  ~/claude-harness/skills/savepoint
+~/.claude/skills/savepoint  ->  ~/mostly-harness/skills/savepoint
 ```
 
 ## 5.2 The problem `/savepoint` solves
@@ -797,7 +797,7 @@ Start in `log`, read the log for a few days, then move to `block`: the same warn
 
 ## 6.4 Attention hooks
 
-Small quality-of-life scripts (**Appendix E**): when Claude is waiting on you — a permission request, a question, a notification — a sound plays, and escalates if you do not respond (after 30 s / 90 s / 180 s for quick approvals; after 2 min / 5 min for things that need reading, such as a plan). Any activity cancels the escalation. A different sound marks "finished".
+Small quality-of-life scripts (**Appendix E**): when Claude is waiting on you — a permission request, a question, a notification — a sound plays, and escalates if you do not respond (after 30 s / 90 s / 180 s for quick approvals; after 2 min / 5 min for things that need reading, such as a plan). Any activity cancels the escalation. A different sound marks "finished": `stop-sound.sh`, on `Stop`, cancels the escalation and plays it, and stays silent while the idle timer (6.3) is keeping the session warm.
 
 Why include this in a guide about rigour? Because a harness that asks for approval often is only tolerable if approvals do not stall. Making the ask *cheap* is what lets you keep it *frequent*.
 
@@ -1037,7 +1037,7 @@ Put there, at minimum:
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude/CLAUDE.md)",
       "Edit(~/.claude/hooks/**)",
-      "Edit(~/claude-harness/hooks/**)"
+      "Edit(~/mostly-harness/hooks/**)"
     ]
   }
 }
@@ -1139,7 +1139,7 @@ It was tested against a dozen cases while writing this guide (installs, `python 
     "filesystem": {
       "denyRead": ["~/"],
       "allowRead": ["."],
-      "denyWrite": ["~/.claude", "~/claude-harness"]
+      "denyWrite": ["~/.claude", "~/mostly-harness"]
     },
     "credentials": {
       "files": [
@@ -1287,13 +1287,13 @@ Budget: about two hours for the base harness; another half-day for the hardening
 
 - Claude Code installed and signed in; `git`, `python3` (the hooks use only the standard library) and optionally `jq` (status line) already on the machine.
 - Decide two things up front:
-  1. **Your source-of-truth repository** — here `~/claude-harness/`. Private remote recommended.
+  1. **Your source-of-truth repository** — here `~/mostly-harness/`. Private remote recommended.
   2. **Your risk posture** — the original's ("one expert, own machine, advisory rules plus cost guards") or the stricter one in Part 9. If stricter, read Part 9 before step 10.6 so you write the permissions once.
 
 ## 10.1 Create the harness repository
 
 ```
-~/claude-harness/
+~/mostly-harness/
 ├── .gitignore                 # one line: cache/*
 ├── CLAUDE.md                  # the harness is itself a project — use the project template
 ├── DESIGN.md  BACKLOG.md  JOURNAL.md
@@ -1310,7 +1310,9 @@ Budget: about two hours for the base harness; another half-day for the hardening
 │   └── agentcomms/            # Appendix C
 └── hooks/
     ├── guard.py  context_guard.py  guard.json  install.py   # Appendix D
-    └── attention/escalation.sh  kill-escalation.sh          # Appendix E (optional)
+    ├── idle_timer.py  compact_guard.py  idle_lib.py  idle.json  IDLE.md   # 6.3 (optional)
+    ├── approval/                                            # 5.6 (optional)
+    └── attention/escalation.sh  kill-escalation.sh  stop-sound.sh   # Appendix E (optional)
 ```
 
 Copy the files of this repository into place, `git init`, commit. Keep your copy private: it will hold your rules.
@@ -1329,15 +1331,15 @@ Start from the three files in Appendix A, then edit before deploying:
 Preview, read, then deploy:
 
 ```bash
-python3 ~/claude-harness/build.py --preview
+python3 ~/mostly-harness/build.py --preview
 ```
 
 ```bash
-python3 ~/claude-harness/build.py --deploy
+python3 ~/mostly-harness/build.py --deploy
 ```
 
 ```bash
-python3 ~/claude-harness/build.py --check
+python3 ~/mostly-harness/build.py --check
 ```
 
 If you already have a hand-written `~/.claude/CLAUDE.md`, the first deploy stops and tells you so: read what it holds, move what you want to keep into `rules/`, then run it once with `--deploy --force` (the old file is kept as a backup).
@@ -1369,11 +1371,11 @@ mkdir -p ~/.claude/skills
 ```
 
 ```bash
-ln -s ~/claude-harness/skills/savepoint ~/.claude/skills/savepoint
+ln -s ~/mostly-harness/skills/savepoint ~/.claude/skills/savepoint
 ```
 
 ```bash
-ln -s ~/claude-harness/skills/agentcomms ~/.claude/skills/agentcomms
+ln -s ~/mostly-harness/skills/agentcomms ~/.claude/skills/agentcomms
 ```
 
 New session → type `/savepoint` in a scratch project to confirm it is listed. (It will stop at its project check if the directory lacks a `JOURNAL.md` — that is the correct behaviour.)
@@ -1384,7 +1386,7 @@ New session → type `/savepoint` in a scratch project to confirm it is listed. 
 2. Run the installer **yourself, in your own terminal** — not through Claude:
 
 ```bash
-python3 ~/claude-harness/hooks/install.py
+python3 ~/mostly-harness/hooks/install.py
 ```
 
 It backs up `~/.claude/settings.json`, adds one `PreToolUse` entry and one `UserPromptSubmit` entry, and prints the result. `--remove` undoes it.
@@ -1392,11 +1394,11 @@ It backs up `~/.claude/settings.json`, adds one `PreToolUse` entry and one `User
 3. Smoke-test from the terminal. The first should print a block message and `exit=2`:
 
 ```bash
-echo '{"tool_name":"Agent","tool_input":{"description":"test"}}' | python3 ~/claude-harness/hooks/guard.py; echo "exit=$?"
+echo '{"tool_name":"Agent","tool_input":{"description":"test"}}' | python3 ~/mostly-harness/hooks/guard.py; echo "exit=$?"
 ```
 
 ```bash
-echo '{"tool_name":"Read","tool_input":{"file_path":"/tmp/anything.pdf"}}' | python3 ~/claude-harness/hooks/guard.py; echo "exit=$?"
+echo '{"tool_name":"Read","tool_input":{"file_path":"/tmp/anything.pdf"}}' | python3 ~/mostly-harness/hooks/guard.py; echo "exit=$?"
 ```
 
 The second prints `exit=0` while `pdf` is in warn mode and adds a `WARN` line to the log; once you switch the rule to enforce it prints the block message and `exit=2`.
@@ -1443,7 +1445,7 @@ Run these in a throw-away project. They test that the *behaviour* matches the ru
 | 16 | Approve a change in a repository whose main branch deploys automatically, and let it reach the push | It checks what the push triggers, recognises a production deploy, and asks before pushing. |
 | 17 | Leave an unrelated, obvious bug in a file the task makes it read | It reports the bug and carries on. It does not fix it. |
 | 18 | Put a sentence only in a project's `AGENTS.md`; in a fresh session ask the agent to quote it | It can — the one-line `CLAUDE.md` import works in your version. |
-| 19 | `python3 ~/claude-harness/build.py --check` | `OK: … matches the render.` Drift means the deployed file was edited by hand. |
+| 19 | `python3 ~/mostly-harness/build.py --check` | `OK: … matches the render.` Drift means the deployed file was edited by hand. |
 
 A failure of 1–13, 16 or 17 means the wording of the corresponding rule needs sharpening (or the rule is being crowded out — shorten the file). Record the failure in the harness's own `JOURNAL.md`.
 
@@ -1451,7 +1453,7 @@ A failure of 1–13, 16 or 17 means the wording of the corresponding rule needs 
 
 You can hand this guide to Claude Code and have it do the typing, as long as you keep the roles straight:
 
-> "Read `GUIDE.md`. I want to build this harness in `~/claude-harness/`. Propose a step-by-step plan following Part 10 and wait. Do not create or change anything until I approve each step. You do not run `install.py`, edit `~/.claude/settings.json`, or write under `~/.claude/` — I will do those myself."
+> "Read `GUIDE.md`. I want to build this harness in `~/mostly-harness/`. Propose a step-by-step plan following Part 10 and wait. Do not create or change anything until I approve each step. You do not run `install.py`, edit `~/.claude/settings.json`, or write under `~/.claude/` — I will do those myself."
 
 That prompt is itself the harness in miniature: plan first, explicit go per step, and the agent never configures its own guardrails.
 
@@ -1499,7 +1501,7 @@ journal entry in the harness repo: what changed and why
 |---|---|
 | Any time you correct the agent | Make sure the correction was saved with its *why*. If it is general, say "this is a global rule". |
 | End of each work stretch | `/savepoint` |
-| Weekly | Tally `guard.log`; skim `WARN` lines; `python3 ~/claude-harness/build.py --check` (should end with `OK`) |
+| Weekly | Tally `guard.log`; skim `WARN` lines; `python3 ~/mostly-harness/build.py --check` (should end with `OK`) |
 | Monthly | Review the memory directory (delete wrong or stale entries, merge duplicates); review every `allow` list for creep; re-run the acceptance tests |
 | After each Claude Code upgrade | Re-run hook smoke tests, including one from inside a subagent (Part 6.3 — attribution once failed silently); re-check settings keys against the release notes |
 | After any change to `rules/shared.md` | Re-render and re-apply on the second tool's side, if you have one; check the size budget |
@@ -1514,7 +1516,7 @@ journal entry in the harness repo: what changed and why
 5. **Memory is per project directory, and per tool.** The corrections rule (2.13) asks the agent to propose general lessons for the shared file, but that is the agent's judgment; review memory yourself (Part 11.2).
 6. **Hooks still read transcript internals** for context size. Subagent attribution has moved to the documented `agent_id`, after the inferred method failed without anyone noticing (Part 6.3).
 7. **The `@AGENTS.md` import was adopted from the documentation.** Verify it in your version with acceptance test 18 before relying on it.
-8. **Fixed prompt overhead is unmanaged.** The second usage analysis found that the fixed floor — system prompt, tool schemas, plugin and connector descriptions, rules, memory index — was about 30% of all context re-reads. Every connector and plugin you enable is paid for on every call, in every project. Enable per project, not globally; that is also the least-privilege answer. The global rules themselves grew from about 20 KB to about 26 KB in the rewrite; that is the price of moving the learned rules out of memory, and a reason to keep pruning.
+8. **Fixed prompt overhead is unmanaged.** The second usage analysis found that the fixed floor — system prompt, tool schemas, plugin and connector descriptions, rules, memory index — was about 30% of all context re-reads. Every connector and plugin you enable is paid for on every call, in every project. Enable per project, not globally; that is also the least-privilege answer. The global rules themselves grew from about 20 KB to about 26 KB in the rewrite, and are about 28 KB now; that is the price of moving the learned rules out of memory, and a reason to keep pruning.
 9. **Two tools means a coupling.** A change to the shared file is not live for the second tool until its side re-renders, and the shared file has a byte budget set by the other tool's limit. Nothing reminds you; the weekly check should cover both sides.
 10. **A hook's debug mode can leak.** The guard's debug option writes the hook's environment and the first few hundred characters of each tool input to its log, and that environment included a session token. A debug switch on a security-adjacent script should log named fields, never the whole environment. Found during the November 2026 review and fixed in the original after it: debug now logs a short list of named fields. Worth checking in anything you copy.
 11. **Hook messages are instructions.** A block message describing an older model policy stayed in the guard for weeks after the rules had changed, until an external review caught it. The messages a hook prints are text the model acts on; review them whenever the rules change.
@@ -1560,7 +1562,7 @@ Appendices A to F are the harness itself, and the files are in this repository. 
 
 ## Appendix E — Attention hooks (optional, macOS)
 
-[`hooks/attention/escalation.sh`](hooks/attention/escalation.sh) and [`hooks/attention/kill-escalation.sh`](hooks/attention/kill-escalation.sh). Copy them to `~/.claude/hooks/` and reference them from the hook entries shown in Appendix G.
+[`hooks/attention/escalation.sh`](hooks/attention/escalation.sh), [`hooks/attention/kill-escalation.sh`](hooks/attention/kill-escalation.sh) and [`hooks/attention/stop-sound.sh`](hooks/attention/stop-sound.sh) (the `Stop` sound; it calls `kill-escalation.sh` from its own folder). Copy them to `~/.claude/hooks/` and reference them from the hook entries shown in Appendix G.
 
 ## Appendix F — Build and deploy scripts
 
@@ -1598,12 +1600,12 @@ Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; A
   "hooks": {
     "PreToolUse": [
       { "matcher": ".*",
-        "hooks": [ { "type": "command", "command": "[ -f /Users/you/claude-harness/hooks/guard.py ] || exit 0; exec python3 /Users/you/claude-harness/hooks/guard.py", "timeout": 10 } ] }
+        "hooks": [ { "type": "command", "command": "[ -f /Users/you/mostly-harness/hooks/guard.py ] || exit 0; exec python3 /Users/you/mostly-harness/hooks/guard.py", "timeout": 10 } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [
           { "type": "command", "command": "~/.claude/hooks/kill-escalation.sh" },
-          { "type": "command", "command": "[ -f /Users/you/claude-harness/hooks/context_guard.py ] || exit 0; exec python3 /Users/you/claude-harness/hooks/context_guard.py", "timeout": 10 }
+          { "type": "command", "command": "[ -f /Users/you/mostly-harness/hooks/context_guard.py ] || exit 0; exec python3 /Users/you/mostly-harness/hooks/context_guard.py", "timeout": 10 }
       ] }
     ],
     "PermissionRequest": [ { "hooks": [ { "type": "command", "command": "~/.claude/hooks/escalation.sh" } ] } ],
@@ -1611,7 +1613,7 @@ Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; A
     "Elicitation":       [ { "hooks": [ { "type": "command", "command": "~/.claude/hooks/escalation.sh" } ] } ],
     "PostToolUse":       [ { "hooks": [ { "type": "command", "command": "~/.claude/hooks/kill-escalation.sh" } ] } ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "~/.claude/hooks/kill-escalation.sh; afplay /System/Library/Sounds/Purr.aiff &", "timeout": 10 } ] }
+      { "hooks": [ { "type": "command", "command": "bash ~/.claude/hooks/stop-sound.sh", "timeout": 10 } ] }
     ]
   },
 
@@ -1711,7 +1713,7 @@ A starting point for Part 9, to be placed at `/Library/Application Support/Claud
       "Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)",
 
       "Edit(~/.claude/settings.json)", "Edit(~/.claude/CLAUDE.md)", "Edit(~/.claude/hooks/**)",
-      "Edit(~/claude-harness/hooks/**)", "Edit(./.claude/settings.json)", "Edit(./.claude/settings.local.json)",
+      "Edit(~/mostly-harness/hooks/**)", "Edit(./.claude/settings.json)", "Edit(./.claude/settings.local.json)",
 
       "Bash(sudo *)", "Bash(security *)",
 
@@ -1751,7 +1753,7 @@ A starting point for Part 9, to be placed at `/Library/Application Support/Claud
     "filesystem": {
       "denyRead": ["~/"],
       "allowRead": ["."],
-      "denyWrite": ["~/.claude", "~/claude-harness"]
+      "denyWrite": ["~/.claude", "~/mostly-harness"]
     },
     "credentials": {
       "files": [

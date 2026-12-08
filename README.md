@@ -1,4 +1,4 @@
-# Multi-Vendor Coding Agent Harness
+# Mostly Harness
 
 ## One Ring to Rule Them All…
 
@@ -102,7 +102,7 @@ Your local settings, permission rules and hooks do not reach a cloud session eit
 - This is one person's setup, generalised. Personal details are removed, and `[bracketed placeholders]` mark where yours go.
 - Part 7 of the guide was checked against the Claude Code documentation on 2026-11-24. Versions move; check the settings reference before relying on a key.
 - Part 9 (hardening) and Appendix I describe controls for operators who want less to depend on their own attention. They are drawn from documentation and have not been run together as one setup: a starting point, not a drop-in.
-- The guard hooks fail open, and one of them still reads undocumented transcript details.
+- The guard hooks fail open. Most hooks here read transcript details Claude Code does not document: the guard's subagent call count, the context guard's usage records, the idle timer and compaction guard, and the approval gate. A Claude Code update can change what they see.
 - No warranty. Read anything before you let it configure your agent.
 
 One known issue is open in the hooks:
