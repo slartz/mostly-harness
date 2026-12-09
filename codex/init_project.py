@@ -473,6 +473,7 @@ def plan_project(
 
 def _remove_staging(staging: Path) -> None:
     if staging.exists():
+        staging.chmod(0o700)
         shutil.rmtree(str(staging))
 
 
@@ -525,7 +526,6 @@ def apply_plan(plan: ScaffoldPlan) -> ScaffoldPlan:
         )
     except OSError as exc:
         raise ScaffoldError("Cannot create project staging directory: {}".format(exc))
-    removed_empty_target = False
     try:
         for filename in OUTPUT_ORDER:
             content = plan.files[filename]
@@ -539,20 +539,18 @@ def apply_plan(plan: ScaffoldPlan) -> ScaffoldPlan:
         if target_state != plan.target_state:
             raise ScaffoldError("Target changed since preview: {}".format(plan.target))
         if target_state["kind"] == "empty-directory":
-            os.rmdir(str(plan.target))
-            removed_empty_target = True
+            # POSIX rename replaces an empty directory atomically.
+            staging.chmod(target_state["mode"])
         os.rename(str(staging), str(plan.target))
     except (OSError, ScaffoldError) as exc:
         recovery_error = None
         try:
             _remove_staging(staging)
-            if removed_empty_target and not plan.target.exists():
-                plan.target.mkdir()
         except OSError as recovery_exc:
             recovery_error = recovery_exc
         message = "Project creation failed; no project files were installed: {}".format(exc)
         if recovery_error is not None:
-            message += ". Empty-target recovery also failed: {}".format(recovery_error)
+            message += ". Staging cleanup also failed: {}".format(recovery_error)
         raise ScaffoldError(message)
     return plan
 

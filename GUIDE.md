@@ -1570,7 +1570,7 @@ Appendices A to F are the harness itself, and the files are in this repository. 
 
 ## Appendix G — `~/.claude/settings.json` skeleton
 
-Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; Appendix I is the stricter starting point. Replace `/Users/you` with your home directory — hook commands need absolute paths or `~`.
+Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; Appendix I is the stricter starting point. Replace `/Users/you/mostly-harness` with the absolute path of your checkout and keep the single quotes around each path: they make a path with a space work, and `~` is not expanded inside them. The other hook commands use `~`, which works unquoted.
 
 ````json
 {
@@ -1600,12 +1600,12 @@ Trimmed to the parts that matter. This is the baseline shape for Parts 2 to 6; A
   "hooks": {
     "PreToolUse": [
       { "matcher": ".*",
-        "hooks": [ { "type": "command", "command": "[ -f /Users/you/mostly-harness/hooks/guard.py ] || exit 0; exec python3 /Users/you/mostly-harness/hooks/guard.py", "timeout": 10 } ] }
+        "hooks": [ { "type": "command", "command": "[ -f '/Users/you/mostly-harness/hooks/guard.py' ] || exit 0; exec python3 '/Users/you/mostly-harness/hooks/guard.py'", "timeout": 10 } ] }
     ],
     "UserPromptSubmit": [
       { "hooks": [
           { "type": "command", "command": "~/.claude/hooks/kill-escalation.sh" },
-          { "type": "command", "command": "[ -f /Users/you/mostly-harness/hooks/context_guard.py ] || exit 0; exec python3 /Users/you/mostly-harness/hooks/context_guard.py", "timeout": 10 }
+          { "type": "command", "command": "[ -f '/Users/you/mostly-harness/hooks/context_guard.py' ] || exit 0; exec python3 '/Users/you/mostly-harness/hooks/context_guard.py'", "timeout": 10 }
       ] }
     ],
     "PermissionRequest": [ { "hooks": [ { "type": "command", "command": "~/.claude/hooks/escalation.sh" } ] } ],

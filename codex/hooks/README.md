@@ -42,13 +42,20 @@ Older installations keep the hash-mismatch behavior embedded in their original t
 
 ## Disable and roll back
 
-Use `/hooks` to disable the two definitions while reviewing a change or preparing to remove them. Uninstall with the plan that installed the current block.
+Use `/hooks` to disable the two definitions. From `codex/`, uninstall with the plan that installed the current block and its matching hook receipt. Replace `TIMESTAMP` below with the timestamp in the `backup` path printed by `hooks/install.py apply`.
 
 ```sh
-python3 hooks/install.py uninstall --plan cache/guard-plan.json
+python3 hooks/install.py uninstall --plan cache/guard-plan.json \
+  --receipt cache/waste-guards/backups/TIMESTAMP/receipt.json
 ```
 
-Uninstall removes the exact pair of marked hook entries and preserves the surrounding config bytes and trust records. It refuses changed or ambiguous markers. Pass `--receipt` with the recorded `receipt.json` to restore the exact original config for an initial installation. The installer restores only when both recorded hashes match. It can delete a config created by the install under the same check. With surrounding edits or an upgraded block, uninstall removes only the exact current block. Reopen Codex to confirm the hook state. [Codex hook review](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
+If you applied the main harness before adding the hooks, **uninstall the hooks with their receipt first, then roll back the main harness with its own receipt**. For the main guide's example plan, run the following from the repository root:
+
+```sh
+python3 codex/harness.py rollback --receipt cache/review.json.receipt.json
+```
+
+The hook receipt restores the exact original config bytes for an initial installation when both recorded hashes match. It can also remove a config created by that installation. Without the receipt, uninstall removes the marked block but can leave a separator newline. That changes the file hash and the main rollback can refuse to overwrite it. With surrounding edits or an upgraded block, uninstall preserves surrounding bytes and trust records. Changed or ambiguous markers require manual review. Reopen Codex to confirm the hook state. [Codex hook review](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 ## Verify coverage
 

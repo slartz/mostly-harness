@@ -1,6 +1,7 @@
 import contextlib
 import io
 import shlex
+import stat
 import tempfile
 import unittest
 from dataclasses import replace
@@ -149,9 +150,11 @@ Auto-maintained by Claude. Committed to git. Newest entries first.
         source = self._fake_sources()
         target = self.root / "empty-project"
         target.mkdir()
+        target.chmod(0o750)
 
         plan = self._apply(target, source)
 
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o750)
         self.assertEqual(set(plan.files), {entry.name for entry in target.iterdir()})
         self.assertEqual("@AGENTS.md\n", (target / "CLAUDE.md").read_text(encoding="utf-8"))
         self.assertFalse((target / ".git").exists())
@@ -312,16 +315,20 @@ Auto-maintained by Claude. Committed to git. Newest entries first.
 
         make_staging.assert_not_called()
 
-    def test_final_rename_failure_restores_an_existing_empty_target(self):
+    def test_final_rename_failure_preserves_an_existing_empty_target(self):
         source = self._fake_sources()
         target = self.root / "empty-project"
         target.mkdir()
+        target.chmod(0o550)
+        before = target.stat()
 
         with mock.patch.object(init_project.os, "rename", side_effect=OSError("simulated failure")):
             with self.assertRaisesRegex(init_project.ScaffoldError, "no project files were installed"):
                 self._apply(target, source)
 
         self.assertTrue(target.is_dir())
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o550)
+        self.assertEqual(target.stat().st_ino, before.st_ino)
         self.assertEqual([], list(target.iterdir()))
         self.assertEqual([], list(self.root.glob(".empty-project.init-*")))
 

@@ -139,10 +139,16 @@ hours); after the last tick the session idles until Claude Code compacts it, fro
 
 ## Settings entries
 
-`<harness>` is the checkout path. Each command starts with `[ -f <file> ] || exit 0`, so a moved or
-deleted checkout lets the hook pass: a bare `python3 <missing file>` exits 2, which in these events
-would block every prompt and every compaction, and wake the model with the error after every turn,
-until `settings.json` is edited by hand.
+`<harness>` stands for the checkout path. Replace it in every command with the absolute path,
+written out (for example `/Users/you/mostly-harness`), and keep the single quotes around each file
+path. The quotes are what makes a path with a space work: unquoted, such a path fails the file
+test, the command exits 0 and the hook never runs. Inside the quotes `~` and `$HOME` are not
+expanded, and a path that itself contains a single quote does not work in this form.
+
+Each command starts with `[ -f '<file>' ] || exit 0`, so a moved or deleted checkout lets the hook
+pass: a bare `python3 <missing file>` exits 2, which in these events would block every prompt and
+every compaction, and wake the model with the error after every turn, until `settings.json` is
+edited by hand.
 
 ```json
 {
@@ -150,16 +156,16 @@ until `settings.json` is edited by hand.
   "autoCompactWindow": 900000,
   "hooks": {
     "Stop": [{"hooks": [
-      {"type": "command", "command": "[ -f <harness>/hooks/idle_timer.py ] || exit 0; exec python3 <harness>/hooks/idle_timer.py", "asyncRewake": true, "timeout": 3300}
+      {"type": "command", "command": "[ -f '<harness>/hooks/idle_timer.py' ] || exit 0; exec python3 '<harness>/hooks/idle_timer.py'", "asyncRewake": true, "timeout": 3300}
     ]}],
     "UserPromptSubmit": [{"hooks": [
-      {"type": "command", "command": "[ -f <harness>/hooks/idle_timer.py ] || exit 0; exec python3 <harness>/hooks/idle_timer.py", "timeout": 10}
+      {"type": "command", "command": "[ -f '<harness>/hooks/idle_timer.py' ] || exit 0; exec python3 '<harness>/hooks/idle_timer.py'", "timeout": 10}
     ]}],
     "PreCompact": [{"matcher": "auto", "hooks": [
-      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py check", "timeout": 30},
-      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py rewake", "asyncRewake": true, "timeout": 300}
+      {"type": "command", "command": "[ -f '<harness>/hooks/compact_guard.py' ] || exit 0; exec python3 '<harness>/hooks/compact_guard.py' check", "timeout": 30},
+      {"type": "command", "command": "[ -f '<harness>/hooks/compact_guard.py' ] || exit 0; exec python3 '<harness>/hooks/compact_guard.py' rewake", "asyncRewake": true, "timeout": 300}
     ]}, {"matcher": "manual", "hooks": [
-      {"type": "command", "command": "[ -f <harness>/hooks/compact_guard.py ] || exit 0; exec python3 <harness>/hooks/compact_guard.py check", "timeout": 30}
+      {"type": "command", "command": "[ -f '<harness>/hooks/compact_guard.py' ] || exit 0; exec python3 '<harness>/hooks/compact_guard.py' check", "timeout": 30}
     ]}]
   }
 }
@@ -174,7 +180,7 @@ automatically; 900000 starts that before a 1M window is full, so the compaction 
 kind the guard can hold. A per-model `autoCompactWindow` (under `modelSettings`) takes precedence
 over the top-level key.
 
-The Stop sound becomes `bash <harness>/hooks/attention/stop-sound.sh` (it replaces
+The Stop sound becomes `bash '<harness>/hooks/attention/stop-sound.sh'` (it replaces
 `~/.claude/hooks/kill-escalation.sh; afplay /System/Library/Sounds/Purr.aiff &`).
 
 ## Configuration: `idle.json`

@@ -42,11 +42,13 @@ gate is on.
 
 ### The settings entry
 
-In the `PreToolUse` list in `~/.claude/settings.json`:
+In the `PreToolUse` list in `~/.claude/settings.json`. `<harness>` stands for the checkout path:
+replace it with the absolute path, written out, and keep the single quotes around each file path.
+They make a path with a space work, and `~` and `$HOME` are not expanded inside them:
 
 ```json
 {"matcher": "Bash", "hooks": [{"type": "command", "timeout": 10,
-  "command": "[ -f ~/mostly-harness/hooks/approval/approve_gate.py ] || exit 0; exec python3 ~/mostly-harness/hooks/approval/approve_gate.py"}]}
+  "command": "[ -f '<harness>/hooks/approval/approve_gate.py' ] || exit 0; exec python3 '<harness>/hooks/approval/approve_gate.py'"}]}
 ```
 
 Seen working on a live session: a relay-shaped command without a typed approval is blocked with the
@@ -109,11 +111,12 @@ hook event as a typed one, but its transcript record says so, and no token is wr
 
 2. Add the hook to `~/.claude/settings.json`, as an entry in the `UserPromptSubmit` list (if the list
    already has an entry, its inner object can go into that entry's `hooks` array instead). The timeout
-   is longer than usual because of the passphrase dialog:
+   is longer than usual because of the passphrase dialog, and `<harness>` is replaced as in the
+   gate's entry:
 
    ```json
    {"hooks": [{"type": "command", "timeout": 90,
-     "command": "[ -f ~/mostly-harness/hooks/approval/approve_capture.py ] || exit 0; exec python3 ~/mostly-harness/hooks/approval/approve_capture.py"}]}
+     "command": "[ -f '<harness>/hooks/approval/approve_capture.py' ] || exit 0; exec python3 '<harness>/hooks/approval/approve_capture.py'"}]}
    ```
 
 3. Test in a new session: type `approve test`. Expect a line of context naming a token file. Then:

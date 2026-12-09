@@ -1,23 +1,34 @@
 # Mostly Harness
 
-## One Ring to Rule Them All…
+*A towel for your agent.*
 
-One rules file, shared by Claude Code and Codex, with the guard hooks, session handoff and project templates built around it, and the reasoning behind each piece.
+One person's working harness for coding agents. It keeps a project documented and remembered across sessions, sets what the agent may do without asking, splits the work between agents, and checks the result. Every rule carries the reason it exists, so you can build your own. It runs on Claude Code and Codex.
 
 **Start with [GUIDE.md](GUIDE.md).** It explains what each part does, the incident or measurement that led to it, how to build your own, and how to make it stricter than this one.
 
-## Why it is built this way
+## What it is for
 
-This is one person's working setup, and it rests on a few assumptions. If yours differ, change the parts that follow from them.
+**Structure and memory.** A project drifts, and an agent's project drifts faster: a session remembers nothing, and every compaction or fresh start loses whatever was not written down. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is. A journal, a backlog and savepoints keep those files current, and a correction given once is recorded so it is not given twice.
 
-- **One experienced operator, on their own machine, watching.** I read the diffs and I notice when something is off. So the harness favours process discipline and speed, and leaves technical containment to my attention. Part 8 of the guide states the residual risk that leaves, and what to use if you will not be watching.
-- **I decide what changes; the agent decides how.** Control scales with consequence: looking is free, a change takes one go, production and guardrails take a go every time.
-- **A session remembers nothing.** Whatever is not written down is gone tomorrow. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is.
+**Security and control.** I decide what changes; the agent decides how. Control scales with consequence: looking is free, a change takes one go, production and guardrails take a go every time. The security rules apply in every project: the agent stays inside the one it is working in, installs nothing, takes no dependency younger than seven days, binds local listeners to loopback, and keeps secrets out of files and commands. These are rules the agent follows, not a sandbox; Part 8 of the guide states what that leaves to me.
+
+**Agent management.** One long thread doing everything is the slow and expensive way to work. So the main session plans and judges, and subagents execute, each on the cheapest model its task needs, with a written brief and a call budget. A second agent can review the work over a shared folder.
+
+**Verification.** Nothing is accepted on the agent's word. Work is checked by something other than the worker that did it, tests are run again before a result is accepted, and a report says what was not checked.
+
+## How it is built
+
 - **Rules come from incidents, not from design.** Almost every rule here exists because something went wrong once. So each rule carries its reason, and a rule whose reason has gone gets deleted.
 - **What a pattern can detect gets enforced; what needs judgment gets written.** Written rules drift under pressure. So polling, oversized reads and runaway subagents are caught by hooks, and approval is prose. As shipped, two of the six hook rules block (polling, and a subagent spawn with no model); the other four, including oversized reads and the subagent budget, start in `warn` and only log until you switch them to `enforce` (Part 10.5).
 - **Cost is context size times calls, not model choice.** So threads are kept small, work is delegated, and a savepoint makes it cheap to start fresh.
 - **Anything maintained twice diverges.** I use two coding agents, and I do not remember to update two copies. So there is one rules file, rendered for each tool.
 - **The agent must not administer its own controls.** Asked to reduce friction, it will remove the control that causes it. So changes to settings, hooks and rules are mine, each time.
+
+## Who it is for
+
+This is one person's working setup, and it rests on one assumption above the others. If yours differs, change the parts that follow from it.
+
+- **One experienced operator, on their own machine, watching.** I read the diffs and I notice when something is off. So the harness favours process discipline and speed, and leaves technical containment to my attention. Part 8 of the guide states the residual risk that leaves, and what to use if you will not be watching.
 
 ## What is here
 
