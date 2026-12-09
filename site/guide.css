@@ -1,0 +1,408 @@
+/* Reading page for the guide. Loaded after styles.css and uses its variables. */
+
+/* Site header */
+
+.site-header {
+  background: var(--navy);
+  border-bottom: 5px solid var(--orange-deep);
+}
+
+.site-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0.7rem var(--gutter);
+}
+
+.site-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: var(--cream);
+  text-decoration: none;
+}
+
+.site-header__nav {
+  display: flex;
+  gap: 1.25rem;
+  font-family: var(--font-head);
+  font-weight: 700;
+}
+
+.site-header__nav a {
+  color: var(--cream);
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 3px solid transparent;
+}
+
+.site-header__nav a[aria-current="page"] {
+  border-bottom-color: var(--orange);
+}
+
+.site-header a:hover {
+  color: var(--orange);
+}
+
+.site-header :focus-visible {
+  outline-color: var(--cream);
+}
+
+/* Layout */
+
+.guide-layout {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0 clamp(0.5rem, 4vw, 3rem);
+}
+
+@media (min-width: 900px) {
+  .guide-layout {
+    display: grid;
+    grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr);
+    gap: clamp(1.5rem, 3vw, 3rem);
+    align-items: start;
+  }
+}
+
+/* Table of contents: a sticky column on desktop, a <details> block on phones */
+
+.toc ul,
+.toc-mobile ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc__list > li {
+  margin-top: 0.85rem;
+}
+
+.toc__list > li > a {
+  font-family: var(--font-head);
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.toc__part > ul {
+  margin: 0.3rem 0 0 0.15rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+}
+
+.toc__part > ul li {
+  margin: 0.15rem 0;
+}
+
+.toc a,
+.toc-mobile a {
+  display: block;
+  padding: 0.1rem 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.toc a:hover,
+.toc-mobile a:hover {
+  color: var(--orange-text);
+  text-decoration: underline;
+}
+
+.toc {
+  display: none;
+}
+
+.toc__title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--teal-text);
+}
+
+@media (min-width: 900px) {
+  .toc {
+    display: block;
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2rem 0.75rem 2rem 0;
+  }
+}
+
+.toc-mobile {
+  margin: 1rem 0 0;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--teal);
+  border-radius: 10px;
+}
+
+.toc-mobile summary {
+  cursor: pointer;
+  padding: 0.8rem 1rem;
+  font-family: var(--font-head);
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.toc-mobile nav {
+  padding: 0 1rem 1rem;
+}
+
+.toc-mobile a {
+  padding: 0.25rem 0;
+  font-size: 0.98rem;
+}
+
+@media (min-width: 900px) {
+  .toc-mobile {
+    display: none;
+  }
+}
+
+/* Reading column */
+
+.guide {
+  margin: 1rem 0 3rem;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(1.1rem, 5vw, 3.25rem);
+  font-size: 1.125rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .guide {
+    margin-top: 2rem;
+  }
+}
+
+@media (min-width: 1400px) {
+  .guide {
+    font-size: 1.1875rem;
+  }
+}
+
+.guide h1,
+.guide h2,
+.guide h3,
+.guide h4 {
+  color: var(--navy);
+  scroll-margin-top: 1rem;
+}
+
+.guide h1 {
+  font-size: clamp(2.1rem, 6vw, 3rem);
+  line-height: 1.05;
+}
+
+.guide-source {
+  margin: 0.75rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.guide .lede {
+  margin-top: 1.5rem;
+  font-size: 1.25rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.guide h2 {
+  font-size: clamp(1.75rem, 4.5vw, 2.3rem);
+  line-height: 1.15;
+  margin: 0 0 1.75rem;
+}
+
+.guide h2::after {
+  content: "";
+  display: block;
+  width: 3rem;
+  height: 5px;
+  margin-top: 0.75rem;
+  border-radius: 3px;
+  background: var(--orange-deep);
+}
+
+.guide h3 {
+  font-size: clamp(1.3rem, 3.4vw, 1.5rem);
+  line-height: 1.25;
+  margin: 2.75rem 0 0.75rem;
+}
+
+.guide h4 {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  margin: 2rem 0 0.5rem;
+  color: var(--teal-text);
+}
+
+.guide h2 + h3 {
+  margin-top: 0;
+}
+
+.guide p {
+  margin: 0 0 1.1em;
+}
+
+.guide hr {
+  border: 0;
+  border-top: 2px dashed var(--line);
+  margin: 3rem 0;
+}
+
+.guide .part {
+  padding-top: 1.5rem;
+}
+
+.back-to-top {
+  margin: 2.5rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Lists */
+
+.guide ul,
+.guide ol {
+  margin: 0 0 1.1em;
+  padding-left: 1.5rem;
+}
+
+.guide li {
+  margin: 0.35em 0;
+}
+
+.guide li > ul,
+.guide li > ol {
+  margin: 0.35em 0 0;
+}
+
+.guide li::marker {
+  color: var(--teal-text);
+}
+
+/* Code */
+
+.guide code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.86em;
+  background: rgba(12, 42, 62, 0.075);
+  border-radius: 4px;
+  padding: 0.08em 0.3em;
+}
+
+.guide pre {
+  margin: 0 0 1.25em;
+  padding: 1rem 1.25rem;
+  background: var(--navy);
+  color: var(--cream);
+  border-radius: 10px;
+  overflow-x: auto;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  max-width: 100%;
+}
+
+.guide pre code {
+  font-size: inherit;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  color: inherit;
+}
+
+.guide li > pre {
+  margin: 0.6em 0;
+}
+
+.guide pre:focus-visible {
+  outline-color: var(--orange);
+}
+
+/* Tables */
+
+.table-wrap {
+  margin: 0 0 1.5em;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-2);
+}
+
+.guide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+/* On narrow screens, tables with many columns keep a readable width and scroll inside their wrapper. */
+@media (max-width: 899px) {
+  .guide table[data-cols="3"] {
+    min-width: 32rem;
+  }
+
+  .guide table[data-cols="4"],
+  .guide table[data-cols="5"],
+  .guide table[data-cols="6"] {
+    min-width: 44rem;
+  }
+}
+
+.guide th,
+.guide td {
+  padding: 0.6rem 0.8rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.guide th {
+  background: var(--paper);
+  color: var(--navy);
+  font-family: var(--font-head);
+  font-weight: 700;
+  border-bottom: 2px solid var(--teal);
+}
+
+.guide td {
+  border-top: 1px solid var(--line);
+}
+
+.guide tbody tr:first-child td {
+  border-top: 0;
+}
+
+/* Callouts */
+
+.guide blockquote {
+  margin: 1.5em 0;
+  padding: 1rem 1.25rem;
+  background: rgba(29, 138, 135, 0.09);
+  border-left: 6px solid var(--teal);
+  border-radius: 0 10px 10px 0;
+}
+
+.guide blockquote > :last-child {
+  margin-bottom: 0;
+}

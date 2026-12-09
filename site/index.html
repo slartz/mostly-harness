@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mostly Harness: a towel for your agent</title>
+  <meta name="description" content="Structure, control and continuity for your coding agents. A harness for Claude Code and Codex: standard project files and savepoints, approval and security rules, subagent management, guard hooks, and verification. A towel for your agent.">
+  <link rel="canonical" href="https://mostlyharness.dev/">
+  <meta name="theme-color" content="#041a2b">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mostly Harness">
+  <meta property="og:title" content="Mostly Harness: a towel for your agent">
+  <meta property="og:description" content="Structure, control and continuity for your coding agents. A harness for Claude Code and Codex: standard project files and savepoints, approval and security rules, subagent management, guard hooks, and verification. A towel for your agent.">
+  <meta property="og:url" content="https://mostlyharness.dev/">
+  <meta property="og:image" content="https://mostlyharness.dev/assets/github-social-preview.jpg">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Mostly Harness. A towel for your agent. A robot with a towel over its shoulder and a harness across its chest.">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mostly Harness: a towel for your agent">
+  <meta name="twitter:description" content="Structure, control and continuity for your coding agents. A harness for Claude Code and Codex: standard project files and savepoints, approval and security rules, subagent management, guard hooks, and verification. A towel for your agent.">
+  <meta name="twitter:image" content="https://mostlyharness.dev/assets/github-social-preview.jpg">
+  <meta name="twitter:image:alt" content="Mostly Harness. A towel for your agent. A robot with a towel over its shoulder and a harness across its chest.">
+
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="hero">
+    <div class="hero__text">
+      <h1 class="hero__title">Mostly Harness</h1>
+      <p class="hero__tagline">A towel for your agent.</p>
+      <p class="hero__line">Structure, control and continuity for your coding agents.</p>
+      <p class="hero__actions">
+        <a class="button button--primary" href="https://github.com/slartz/mostly-harness">View on GitHub</a>
+        <a class="button button--secondary" href="guide.html">Read the guide</a>
+      </p>
+    </div>
+    <div class="hero__art">
+      <img src="assets/hero-robot.jpg"
+           srcset="assets/hero-robot-640.jpg 640w, assets/hero-robot.jpg 1060w"
+           sizes="(min-width: 900px) 58vw, 100vw"
+           width="1060" height="708"
+           alt="A retro space-poster illustration: a robot in a teal and orange harness stands on a rocky planet reading an orange book, a towel tucked into its harness belt, with a satellite dish and a supply case behind it.">
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section pillars" aria-labelledby="for-heading">
+      <div class="wrap">
+        <h2 id="for-heading">What it is for</h2>
+        <div class="pillar-grid">
+          <article class="pillar pillar--orange">
+            <h3>Structure and memory</h3>
+            <p>A session remembers nothing, and every compaction or fresh start loses whatever was not written down. So every project has the same eight files, each answering one question a fresh session must be able to answer. A journal, a backlog and savepoints keep them current, and a correction given once is recorded so it is not given twice.</p>
+          </article>
+          <article class="pillar pillar--teal">
+            <h3>Security and control</h3>
+            <p>I decide what changes; the agent decides how. Looking is free, a change takes one go, production and guardrails take a go every time. In every project the agent stays inside the one it is working in, installs nothing, takes no dependency younger than seven days, binds local listeners to loopback, and keeps secrets out of files and commands.</p>
+          </article>
+          <article class="pillar pillar--teal">
+            <h3>Agent management</h3>
+            <p>One long thread doing everything is the slow and expensive way to work. So the main session plans and judges, and subagents execute, each on the cheapest model its task needs, with a written brief and a call budget. A second agent can review the work over a shared folder.</p>
+          </article>
+          <article class="pillar pillar--orange">
+            <h3>Verification</h3>
+            <p>Nothing is accepted on the agent's word. Work is checked by something other than the worker that did it, tests are run again before a result is accepted, and a report says what was not checked.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section built" aria-labelledby="built-heading">
+      <div class="wrap built__layout">
+        <h2 id="built-heading">How it is built</h2>
+        <ul class="principles">
+          <li><strong>Rules come from incidents, not from design.</strong> Almost every rule exists because something went wrong once, so each carries its reason, and a rule whose reason has gone gets deleted.</li>
+          <li><strong>What a pattern can detect gets enforced; what needs judgment gets written.</strong> Polling, oversized reads and runaway subagents are caught by hooks (as shipped, two of the six block and four only log until you switch them to enforce), and approval is prose.</li>
+          <li><strong>Cost is context size times calls, not model choice.</strong> So threads are kept small, work is delegated, and a savepoint makes it cheap to start fresh.</li>
+          <li><strong>Anything maintained twice diverges.</strong> I use two coding agents, so there is one rules file, rendered for each tool.</li>
+          <li><strong>The agent must not administer its own controls.</strong> Asked to reduce friction, it will remove the control that causes it, so changes to settings, hooks and rules are mine, each time.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section who" aria-labelledby="who-heading">
+      <div class="wrap">
+        <div class="who__panel">
+          <img class="who__robot" src="assets/robot-240.png" width="120" height="120" alt="">
+          <div>
+            <h2 id="who-heading">Who it is for</h2>
+            <p>This is one person's working setup, and it rests on one assumption above the others: <strong>one experienced operator, on their own machine, watching.</strong> I read the diffs and I notice when something is off. So the harness favours process discipline and speed, and leaves technical containment to my attention.</p>
+            <p>These are rules the agent follows, not a sandbox. Part 8 of the guide states the residual risk that leaves, and what to use if you will not be watching. If your situation differs, change the parts that follow from it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section runs" aria-label="Supported tools">
+      <div class="wrap">
+        <div class="runs__inner">
+        <p class="runs__line">It runs on Claude Code and Codex.</p>
+        <p class="runs__guide"><a href="guide.html">Start with the guide.</a> It explains what each part does, the incident or measurement that led to it, how to build your own, and how to make it stricter than this one.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <p class="footer__name"><img src="assets/robot-64.png" width="32" height="32" alt=""> Mostly Harness</p>
+      <p>MIT licence. Source at <a href="https://github.com/slartz/mostly-harness">github.com/slartz/mostly-harness</a>.</p>
+    </div>
+  </footer>
+</body>
+</html>

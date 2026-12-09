@@ -1,0 +1,8 @@
+// Static-assets deploy of site/ (no Worker script). Only site/ is uploaded.
+{
+  "name": "mostly-harness-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site"
+  }
+}

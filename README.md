@@ -1,3 +1,5 @@
+<img src="site/assets/robot-240.png" alt="" width="120" align="right">
+
 # Mostly Harness
 
 *A towel for your agent.*
@@ -48,6 +50,7 @@ This is one person's working setup, and it rests on one assumption above the oth
 | `skills/agentcomms/` | Two agents (for example Claude Code and Codex) work one question over a shared folder until they agree or report what they disagree on | Part 5.6 |
 | `templates/` | The eight standard project files | Part 3 |
 | `cloud/setup.sh` | Loads the rules in a Claude Code cloud environment | below |
+| `site/`, `wrangler.jsonc` | The project's web page and its deploy config, with `guide.html` generated from `GUIDE.md`. Not part of the harness | — |
 | `codex/` | The Codex half: its renderer, host rules, model mapping, guard hooks and tests. Start with [`codex/README.md`](codex/README.md) | 1.5, 10.11 |
 
 ## Quick start
