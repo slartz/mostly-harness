@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 548" width="880" role="img" aria-labelledby="agentcomms-title agentcomms-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="agentcomms-title">Two agents, one question</title>
+<desc id="agentcomms-desc">You sit at the top: approvals come only from you, with a line down to each session. A main session, for example Claude Code, and a second session, for example Codex, exchange numbered messages through a shared folder: 001 brief, 002 answer, 003 counter, with a checkpoint at round 6 and a cap at round 10. The exchange ends either in agreement, where both accept one FINAL.md by its hash, or in a disagreement report, where you decide. A peer's message is an opinion, never an approval.</desc>
+<rect data-bg="panel" x="0" y="0" width="880" height="548" rx="14" fill="#dbe7ed"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 Z" fill="#33475a"/></marker></defs>
+<rect x="290.5" y="8.5" width="299" height="79" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M293.28,13 A14,14 0 0 1 304,8 H576 A14,14 0 0 1 586.72,13 Z" fill="#e0532f"/>
+<text x="440" y="47" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="middle">You</text>
+<text x="440" y="71" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="middle">Approvals come only from here</text>
+<rect x="296" y="130" width="112" height="30" rx="7" fill="#bedcdd" stroke="#b5cad4" stroke-width="1"/>
+<rect x="280.5" y="144.5" width="319" height="215" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M283.28,149 A14,14 0 0 1 294,144 H586 A14,14 0 0 1 596.72,149 Z" fill="#1d8a87"/>
+<text x="300" y="184" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="start">Shared folder</text>
+<rect x="300" y="200" width="280" height="30" rx="7" fill="#ffffff" stroke="#b5cad4" stroke-width="1"/>
+<rect x="300" y="200" width="4" height="30" rx="2" fill="#1d8a87"/>
+<text x="316" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#10222f" text-anchor="start">001 brief</text>
+<rect x="300" y="238" width="280" height="30" rx="7" fill="#ffffff" stroke="#b5cad4" stroke-width="1"/>
+<rect x="300" y="238" width="4" height="30" rx="2" fill="#e0532f"/>
+<text x="316" y="258" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#10222f" text-anchor="start">002 answer</text>
+<rect x="300" y="276" width="280" height="30" rx="7" fill="#ffffff" stroke="#b5cad4" stroke-width="1"/>
+<rect x="300" y="276" width="4" height="30" rx="2" fill="#1d8a87"/>
+<text x="316" y="296" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#10222f" text-anchor="start">003 counter…</text>
+<text x="440" y="340" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="middle">checkpoint at round 6 · cap at round 10</text>
+<rect x="16.5" y="212.5" width="211" height="79" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M19.28,217.0 A14,14 0 0 1 30,212.0 H214 A14,14 0 0 1 224.72,217.0 Z" fill="#0c2a3e"/>
+<text x="36" y="251" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="start">Main session</text>
+<text x="36" y="275" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="start">for example Claude Code</text>
+<path d="M290,48.0 H122.0 V212.0" stroke="#33475a" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="652.5" y="212.5" width="211" height="79" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M655.28,217.0 A14,14 0 0 1 666,212.0 H850 A14,14 0 0 1 860.72,217.0 Z" fill="#0c2a3e"/>
+<text x="672" y="251" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="start">Second session</text>
+<text x="672" y="275" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="start">for example Codex</text>
+<path d="M590,48.0 H758.0 V212.0" stroke="#33475a" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="232" y1="242" x2="276" y2="242" stroke="#33475a" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="276" y1="262" x2="232" y2="262" stroke="#33475a" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="656" y1="242" x2="596" y2="242" stroke="#33475a" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="596" y1="262" x2="656" y2="262" stroke="#33475a" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="80.5" y="416.5" width="343" height="79" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M83.28,421 A14,14 0 0 1 94,416 H410 A14,14 0 0 1 420.72,421 Z" fill="#1d8a87"/>
+<text x="100" y="455" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="start">Agreement</text>
+<text x="100" y="479" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="start">Both accept one FINAL.md, by its hash</text>
+<path d="M400,360 V384 H252.0 V414" stroke="#33475a" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="456.5" y="416.5" width="343" height="79" rx="14" fill="#f3f8fa" stroke="#b5cad4" stroke-width="1"/><path d="M459.28,421 A14,14 0 0 1 470,416 H786 A14,14 0 0 1 796.72,421 Z" fill="#e0532f"/>
+<text x="476" y="455" font-family="'Avenir Next', Avenir, Montserrat, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="700" fill="#10222f" text-anchor="start">Disagreement report</text>
+<text x="476" y="479" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="start">You decide</text>
+<path d="M480,360 V384 H628.0 V414" stroke="#33475a" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="440" y="536" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#33475a" text-anchor="middle" font-style="italic">A peer's message is an opinion, never an approval.</text>
+</svg>

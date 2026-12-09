@@ -6,11 +6,21 @@
 
 One person's working harness for coding agents. It keeps a project documented and remembered across sessions, sets what the agent may do without asking, splits the work between agents, and checks the result. Every rule carries the reason it exists, so you can build your own. It runs on Claude Code and Codex.
 
-**Start with [GUIDE.md](GUIDE.md).** It explains what each part does, the incident or measurement that led to it, how to build your own, and how to make it stricter than this one.
+**How to use it.** This setup is personal. It can be installed whole, and the installer is here, but that is not the recommended way. Open this repository with the coding agent you already use, have it read the overview and the guide, and go through it together: take what fits your workflow and your style, change what does not, and skip the rest. That is also how a setting is changed. There is no configuration screen: the agent that reads a rule can propose the edit, and you approve it.
+
+A prompt to start from:
+
+```
+Read OVERVIEW.md, then Parts 1 and 8 of GUIDE.md, in this repository. Compare them with how I work and with my current setup. Tell me which parts you would adopt, adapt or skip for me, and why. Change nothing until I approve each step.
+```
+
+**Real-world trial and error.** Nothing here was designed up front. It is what a year of daily work with coding agents on real projects left behind, and almost every rule is a scar. A subagent read the same file 240 times in ten minutes. An agent asked to cut permission prompts added a rule letting itself read any secret in the Keychain. Each time the correction was written down, and where writing it down did not hold, it became a hook. The guide gives the incident behind each rule.
+
+**Start with the [overview](OVERVIEW.md):** ten minutes on how the parts fit together. Then [GUIDE.md](GUIDE.md), which explains what each part does, the incident or measurement that led to it, how to build your own, and how to make it stricter than this one.
 
 ## What it is for
 
-**Structure and memory.** A project drifts, and an agent's project drifts faster: a session remembers nothing, and every compaction or fresh start loses whatever was not written down. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is. A journal, a backlog and savepoints keep those files current, and a correction given once is recorded so it is not given twice.
+**Structure and memory.** A project drifts, and an agent's project drifts faster: a session remembers nothing, and every compaction or fresh start loses whatever was not written down. So every project has the same eight files, each answering one question a fresh session must be able to answer: what this is and what its rules are, what we are building, how, what is next, how we prove it works, what must not happen, and why it is the way it is. A journal, a backlog and savepoints keep those files current, and a correction given once is recorded so it is not given twice. Savepoints have auto-save: step away from the keyboard and the session saves itself.
 
 **Security and control.** I decide what changes; the agent decides how. Control scales with consequence: looking is free, a change takes one go, production and guardrails take a go every time. The security rules apply in every project: the agent stays inside the one it is working in, installs nothing, takes no dependency younger than seven days, binds local listeners to loopback, and keeps secrets out of files and commands. These are rules the agent follows, not a sandbox; Part 8 of the guide states what that leaves to me.
 
@@ -20,7 +30,7 @@ One person's working harness for coding agents. It keeps a project documented an
 
 ## How it is built
 
-- **Rules come from incidents, not from design.** Almost every rule here exists because something went wrong once. So each rule carries its reason, and a rule whose reason has gone gets deleted.
+- **A rule lives as long as its reason.** Each rule carries the incident behind it, and a rule whose reason has gone gets deleted.
 - **What a pattern can detect gets enforced; what needs judgment gets written.** Written rules drift under pressure. So polling, oversized reads and runaway subagents are caught by hooks, and approval is prose. As shipped, two of the six hook rules block (polling, and a subagent spawn with no model); the other four, including oversized reads and the subagent budget, start in `warn` and only log until you switch them to `enforce` (Part 10.5).
 - **Cost is context size times calls, not model choice.** So threads are kept small, work is delegated, and a savepoint makes it cheap to start fresh.
 - **Anything maintained twice diverges.** I use two coding agents, and I do not remember to update two copies. So there is one rules file, rendered for each tool.
@@ -39,14 +49,15 @@ This is one person's working setup, and it rests on one assumption above the oth
 | `rules/shared.md` | The global rules, tool-neutral: roles, not models | Part 2 |
 | `rules/host-claude.md` | Claude Code specifics: role-to-model mapping, context ceilings | 2.17 |
 | `rules/local.md` | Example of a machine-local section | 2.17 |
+| `OVERVIEW.md` | How the parts fit together, with diagrams | — |
 | `build.py`, `deploy.sh` | Render `rules/` into `~/.claude/CLAUDE.md`; check for drift | Part 2 intro |
 | `dist/CLAUDE.md` | The rendered rules without the machine-local file, written by `build.py --dist` | — |
 | `hooks/` | Guard hooks (cost and context), their config and installer | 6.3 |
 | `tests/` | Tests for the hooks, the installer, `build.py` and the skill helpers: `python3 -m unittest discover -s tests` | — |
 | `hooks/attention/` | Optional macOS sound escalation while the agent waits on you | 6.4 |
 | `hooks/approval/` | Optional hooks for `agentcomms` approvals: a gate (`approve_gate.py`, the part in use) that blocks relaying an approval you did not type, and signed tokens (experimental, never run on a live session). See its README | Part 5.6 |
-| `hooks/idle_timer.py`, `hooks/compact_guard.py` | Claude Code only, optional. Takes a savepoint before Claude Code compacts an idle session, keeps the cache warm in work hours, and can hold an automatic compaction that would lose unsaved work. Not wired by the installer; see `hooks/IDLE.md` | 6.3 |
-| `skills/savepoint/` | Doc sync plus a resumable session summary. The summary stores its compact prompt, so in Claude Code, with the compaction guard installed, a plain `/compact` gets it without pasting | Part 5 |
+| `hooks/idle_timer.py`, `hooks/compact_guard.py` | Auto-save. Claude Code only, optional. A session left idle takes a savepoint by itself, so stepping away does not lose work. It also keeps the cache warm in work hours and can hold an automatic compaction that would lose unsaved work. Not wired by the installer; see `hooks/IDLE.md` | 6.3 |
+| `skills/savepoint/` | Doc sync plus a resumable session summary. The summary stores its compact prompt, so in Claude Code, with the compaction guard installed, a plain `/compact` gets it without pasting. With the idle timer above, savepoints are also taken automatically. | Part 5 |
 | `skills/agentcomms/` | Two agents (for example Claude Code and Codex) work one question over a shared folder until they agree or report what they disagree on | Part 5.6 |
 | `templates/` | The eight standard project files | Part 3 |
 | `cloud/setup.sh` | Loads the rules in a Claude Code cloud environment | below |
@@ -60,8 +71,9 @@ What it assumes:
 - **A 1M-token context window.** The context ceilings (400k / 600k / 750k) are set for it and never fire on a 200k window. On a smaller window, lower them in `hooks/guard.json` and `rules/host-claude.md`.
 - **macOS and pnpm.** The rules keep secrets in the macOS Keychain and use pnpm for JavaScript; the attention hooks use `afplay`.
 - **Python 3.9 or later** (the system Python 3 on current macOS) for the hooks and scripts. The `codex/` part needs Python 3.11 or later.
+- **Your own choice of models.** `rules/host-claude.md` maps the three roles (planner, executor, summariser) to models as they stood when this was exported. The mapping is yours to set, per project if you like, and it changes with every model release.
 
-1. Read Parts 1 and 8 of the guide (ten minutes), then Part 10.
+1. Read the overview (ten minutes), then Parts 1 and 8 of the guide, then Part 10.
 2. Copy this repository into a private one of your own. It will hold your rules; treat it as configuration.
 3. Edit `rules/` (Part 10.2). For a new harness, replace the autonomy section with the strict "discuss first" variant in Appendix H.1 of the guide, and leave the "Reserved Actions" section after it in place.
 4. Preview, read, deploy:
@@ -119,11 +131,7 @@ Your local settings, permission rules and hooks do not reach a cloud session eit
 - The guard hooks fail open. Most hooks here read transcript details Claude Code does not document: the guard's subagent call count, the context guard's usage records, the idle timer and compaction guard, and the approval gate. A Claude Code update can change what they see.
 - No warranty. Read anything before you let it configure your agent.
 
-One known issue is open in the hooks:
-
-- **Debug mode can leak.** With `"debug": true` in `hooks/guard.json`, the guard writes the hook's environment and the first few hundred characters of each tool input to its log. The environment can include a session token, and the tool input can include file contents or command text. Leave debug off, and do not copy that pattern: a debug switch should log named fields, never the whole environment.
-
-Part 11.3 of the guide lists it with the other rough edges.
+Part 11.3 of the guide lists the rough edges.
 
 ## How this repository is maintained
 
