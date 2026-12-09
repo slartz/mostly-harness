@@ -351,6 +351,25 @@
   height: auto;
 }
 
+/* Each diagram links to its own file. On a phone the hint says so; on desktop the diagram is large enough. */
+.guide .figure a {
+  display: block;
+}
+
+.figure__hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 900px) {
+  .figure__hint {
+    display: none;
+  }
+}
+
 /* Callouts */
 
 .guide blockquote {

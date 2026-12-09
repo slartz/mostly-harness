@@ -103,7 +103,7 @@
 <section class="part" aria-labelledby="where-it-sits">
 <h2 id="where-it-sits">Where it sits</h2>
 <p>Claude Code and Codex are the agents: they run the model, call the tools and edit the files. Mostly Harness is not another agent. It is what goes around one: the standing rules it reads, the documents that carry a project from one session to the next, the procedures it runs by name, and a few hooks that stop the habits that cost the most.</p>
-<figure class="figure"><img src="assets/overview/architecture.svg" alt="Where the harness sits: the operator above, the six parts of the harness in the middle, Claude Code and Codex below, and containment underneath, not provided by the harness"></figure>
+<figure class="figure"><a href="assets/overview/architecture.svg" aria-label="Open this diagram at full size"><img src="assets/overview/architecture.svg" alt="Where the harness sits: the operator above, the six parts of the harness in the middle, Claude Code and Codex below, and containment underneath, not provided by the harness"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>Two things follow from that position.</p>
 <ul>
 <li><strong>It gets better when the tools do.</strong> Nothing here replaces the agent's own loop, so a new model or a new release of either tool is used as it arrives.</li>
@@ -117,11 +117,11 @@
 <p>One file of rules, written for roles and not for models, and rendered for each tool so the two copies cannot drift apart. The rules say what needs approval, what stays inside the project, how work is delegated and how it is checked.</p>
 <h3 id="project-documents">Project documents</h3>
 <p>A session starts with no memory. So every project keeps the same eight files, one for each question a fresh session has to be able to answer before it can work safely.</p>
-<figure class="figure"><img src="assets/overview/eight-files.svg" alt="Eight files, one question each"></figure>
+<figure class="figure"><a href="assets/overview/eight-files.svg" aria-label="Open this diagram at full size"><img src="assets/overview/eight-files.svg" alt="Eight files, one question each"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>The split between <code>DESIGN.md</code> and <code>JOURNAL.md</code> matters most. The design says how the project is built; the journal says why. Without the why, an agent reads a deliberate decision as a mistake and repairs it.</p>
 <h3 id="savepoints-and-auto-save">Savepoints, and auto-save</h3>
 <p>Every call re-reads the whole session, so a long session gets slower and more expensive as it grows. A savepoint writes the session's state where the next one can find it: the project documents are brought up to date, a summary is written that a fresh session can resume from, the corrections given along the way are saved, and the documents are committed (and pushed, where the remote is private and not production). After that the session can be compacted or closed and nothing is lost.</p>
-<figure class="figure"><img src="assets/overview/savepoint.svg" alt="Context carried per call, with one long session and with savepoints"></figure>
+<figure class="figure"><a href="assets/overview/savepoint.svg" aria-label="Open this diagram at full size"><img src="assets/overview/savepoint.svg" alt="Context carried per call, with one long session and with savepoints"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>A savepoint does not have to be asked for. With the optional idle timer in Claude Code, a session that is left alone saves itself: <strong>auto-save</strong>. Step away from the keyboard and the work is saved, before the tool compacts the idle session on its own and before anything else can happen to it. There is nothing to remember and nothing to tidy up afterwards. An automatic savepoint commits and does not push.</p>
 <p>A savepoint is a checkpoint of what is known, not of the machine. It does not restore running processes, uncommitted code or the state of outside services.</p>
 <h3 id="roles-and-delegation">Roles and delegation</h3>
@@ -130,20 +130,20 @@
 <p>Small scripts that the tool runs before a tool call. They catch the habits that written rules failed to stop: polling a background task, reading a large file whole, re-reading a file that has not changed, a subagent that never hands back.</p>
 <h3 id="agentcomms">Agentcomms</h3>
 <p>A second agent, usually the other vendor's, works the same question over a shared folder until the two agree on one result or report what they disagree on.</p>
-<figure class="figure"><img src="assets/overview/agentcomms.svg" alt="Two agents, one question: the exchange runs through a shared folder, and approvals come only from the owner"></figure>
+<figure class="figure"><a href="assets/overview/agentcomms.svg" aria-label="Open this diagram at full size"><img src="assets/overview/agentcomms.svg" alt="Two agents, one question: the exchange runs through a shared folder, and approvals come only from the owner"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>The other agent's messages are opinions. Approval comes only from the owner. The exchange is for work that takes several rounds, where each side holds context the other lacks; a single second opinion on a diff needs less than this.</p>
 <p class="back-to-top"><a href="#top">Back to top</a></p>
 </section>
 <section class="part" aria-labelledby="who-decides-what">
 <h2 id="who-decides-what">Who decides what</h2>
 <p>The owner decides what changes; the agent decides how. How often the agent has to ask depends on what the action could cost.</p>
-<figure class="figure"><img src="assets/overview/control-tiers.svg" alt="Control scales with consequence: looking is free, a change takes one go, anything that cannot be taken back takes a go every time"></figure>
+<figure class="figure"><a href="assets/overview/control-tiers.svg" aria-label="Open this diagram at full size"><img src="assets/overview/control-tiers.svg" alt="Control scales with consequence: looking is free, a change takes one go, anything that cannot be taken back takes a go every time"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p class="back-to-top"><a href="#top">Back to top</a></p>
 </section>
 <section class="part" aria-labelledby="what-is-written-and-what-is-enforced">
 <h2 id="what-is-written-and-what-is-enforced">What is written and what is enforced</h2>
 <p>A rule can hold at four strengths.</p>
-<figure class="figure"><img src="assets/overview/enforcement-ladder.svg" alt="How strongly a rule holds: instruction, detection, enforcement, containment, and what sits on each rung as shipped"></figure>
+<figure class="figure"><a href="assets/overview/enforcement-ladder.svg" aria-label="Open this diagram at full size"><img src="assets/overview/enforcement-ladder.svg" alt="How strongly a rule holds: instruction, detection, enforcement, containment, and what sits on each rung as shipped"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>Most of this harness sits on the first rung, and that includes the security rules. That is deliberate for the setup it was built for: one experienced operator, on their own machine, reading the diffs. It is also the first thing to change for anyone who will not be watching. As shipped:</p>
 <div class="table-wrap"><table data-cols="3">
 <thead><tr><th scope="col">Rule</th><th scope="col">Claude Code</th><th scope="col">Codex</th></tr></thead>
@@ -171,7 +171,7 @@
 <section class="part" aria-labelledby="how-a-rule-is-made">
 <h2 id="how-a-rule-is-made">How a rule is made</h2>
 <p>None of the rules was designed up front. Each is what was left after something went wrong.</p>
-<figure class="figure"><img src="assets/overview/failure-loop.svg" alt="How a rule is made: an incident, a correction saved to memory, a rule, a hook, and a way out when the reason has gone"></figure>
+<figure class="figure"><a href="assets/overview/failure-loop.svg" aria-label="Open this diagram at full size"><img src="assets/overview/failure-loop.svg" alt="How a rule is made: an incident, a correction saved to memory, a rule, a hook, and a way out when the reason has gone"></a><figcaption class="figure__hint">Tap to enlarge</figcaption></figure>
 <p>A correction starts in memory. If it keeps applying, it is promoted to the shared rules, where both tools read it. If it keeps being broken and a pattern can detect the violation, it becomes a hook. A rule whose reason has gone is deleted. The guide keeps the incident behind each rule, so a reader can judge whether the reason applies to them.</p>
 <p>Birgitta Böckeler's <a href="https://martinfowler.com/articles/harness-engineering.html">article on harness engineering</a> calls this the steering loop: when a problem recurs, the human improves the controls around the agent instead of correcting the agent once more.</p>
 <p class="back-to-top"><a href="#top">Back to top</a></p>
