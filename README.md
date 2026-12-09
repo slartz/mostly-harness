@@ -127,7 +127,9 @@ Part 11.3 of the guide lists it with the other rough edges.
 
 ## How this repository is maintained
 
-It is generated from a private working harness by an export script, so the files here are copies of the ones in use, minus personal details. The shipped defaults are deliberately milder: four of the six guard rules start in `warn` (the working copy enforces all six), and `exempt_paths` starts empty. Issues and suggestions are welcome; changes are made upstream and re-exported.
+It is generated from a private working harness by an export script, so the files here are copies of the ones in use, minus personal details. That is what keeps this repository current: what I change and improve in daily use is what gets published here. The shipped defaults are deliberately milder: four of the six guard rules start in `warn` (the working copy enforces all six), and `exempt_paths` starts empty.
+
+Issues and pull requests are welcome. They are reviewed through the same process: an accepted change goes into the working harness and reaches this repository with the next export.
 
 ## Credits
 
