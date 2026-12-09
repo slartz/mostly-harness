@@ -1,4 +1,4 @@
-# Mostly Harness: an overview
+# Mostly Harness — An Overview
 
 *How the parts fit together, in ten minutes. The [README](README.md) says what the harness is for and how to install it. The [guide](GUIDE.md) gives every rule and the reason for it. This page is the map between the two.*
 

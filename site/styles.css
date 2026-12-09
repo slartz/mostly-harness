@@ -91,6 +91,61 @@ a:hover {
   padding: 0 var(--gutter);
 }
 
+/* Site header (the top menu on every page) */
+
+.site-header {
+  background: var(--navy);
+  border-bottom: 5px solid var(--orange-deep);
+}
+
+.site-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0.7rem var(--gutter);
+}
+
+.site-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: var(--cream);
+  text-decoration: none;
+}
+
+.site-header__nav {
+  display: flex;
+  gap: 1.25rem;
+  font-family: var(--font-head);
+  font-weight: 700;
+}
+
+.site-header__nav a {
+  color: var(--cream);
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 3px solid transparent;
+}
+
+.site-header__nav a[aria-current="page"] {
+  border-bottom-color: var(--orange);
+}
+
+.site-header a:hover {
+  color: var(--orange);
+}
+
+.site-header :focus-visible {
+  outline-color: var(--cream);
+}
+
 /* Hero */
 
 .hero {
@@ -160,6 +215,23 @@ a:hover {
   text-decoration: none;
   border: 2px solid transparent;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Three buttons do not fit one row on a phone: the primary takes its own row, the other two share the next. */
+@media (max-width: 480px) {
+  .hero__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    max-width: 22rem;
+  }
+
+  .hero__actions .button {
+    text-align: center;
+  }
+
+  .hero__actions .button--primary {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 420px) {

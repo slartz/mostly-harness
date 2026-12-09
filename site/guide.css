@@ -1,59 +1,4 @@
-/* Reading page for the guide. Loaded after styles.css and uses its variables. */
-
-/* Site header */
-
-.site-header {
-  background: var(--navy);
-  border-bottom: 5px solid var(--orange-deep);
-}
-
-.site-header__inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1.5rem;
-  max-width: var(--max);
-  margin: 0 auto;
-  padding: 0.7rem var(--gutter);
-}
-
-.site-header__brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-family: var(--font-head);
-  font-weight: 800;
-  font-size: 1.15rem;
-  color: var(--cream);
-  text-decoration: none;
-}
-
-.site-header__nav {
-  display: flex;
-  gap: 1.25rem;
-  font-family: var(--font-head);
-  font-weight: 700;
-}
-
-.site-header__nav a {
-  color: var(--cream);
-  text-decoration: none;
-  padding: 0.25rem 0;
-  border-bottom: 3px solid transparent;
-}
-
-.site-header__nav a[aria-current="page"] {
-  border-bottom-color: var(--orange);
-}
-
-.site-header a:hover {
-  color: var(--orange);
-}
-
-.site-header :focus-visible {
-  outline-color: var(--cream);
-}
+/* Reading pages (the guide and the overview). Loaded after styles.css and uses its variables. */
 
 /* Layout */
 
@@ -391,6 +336,19 @@
 
 .guide tbody tr:first-child td {
   border-top: 0;
+}
+
+/* Figures: diagrams scale with the reading column */
+
+.guide .figure {
+  margin: 1.75em 0 2em;
+}
+
+.guide .figure img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
 }
 
 /* Callouts */

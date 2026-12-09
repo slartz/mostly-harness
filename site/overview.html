@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mostly Harness — An Overview</title>
+  <meta name="description" content="How the parts fit together, in ten minutes. The README says what the harness is for and how to install it. The guide gives every rule and the reason for it. This page is the map between the two.">
+  <meta name="theme-color" content="#041a2b">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="site-header__inner">
+      <a class="site-header__brand" href="index.html"><img src="assets/robot-64.png" width="32" height="32" alt=""> Mostly Harness</a>
+      <nav class="site-header__nav" aria-label="Site">
+        <a href="index.html">Home</a>
+        <a href="overview.html" aria-current="page">Overview</a>
+        <a href="guide.html">Guide</a>
+        <a href="https://github.com/slartz/mostly-harness">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="guide-layout">
+    <details class="toc-mobile">
+      <summary>On this page</summary>
+      <nav aria-label="Page contents">
+<ul class="toc__list">
+<li class="toc__part"><a href="#where-it-sits">Where it sits</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#the-six-parts">The six parts</a>
+<ul>
+<li><a href="#shared-rules">Shared rules</a></li>
+<li><a href="#project-documents">Project documents</a></li>
+<li><a href="#savepoints-and-auto-save">Savepoints, and auto-save</a></li>
+<li><a href="#roles-and-delegation">Roles and delegation</a></li>
+<li><a href="#guard-hooks">Guard hooks</a></li>
+<li><a href="#agentcomms">Agentcomms</a></li>
+</ul></li>
+<li class="toc__part"><a href="#who-decides-what">Who decides what</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#what-is-written-and-what-is-enforced">What is written and what is enforced</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#how-a-rule-is-made">How a rule is made</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#what-it-is-not">What it is not</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#where-to-go-next">Where to go next</a>
+<ul>
+</ul></li>
+</ul>
+      </nav>
+    </details>
+
+    <nav class="toc" aria-label="Page contents">
+      <p class="toc__title">On this page</p>
+<ul class="toc__list">
+<li class="toc__part"><a href="#where-it-sits">Where it sits</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#the-six-parts">The six parts</a>
+<ul>
+<li><a href="#shared-rules">Shared rules</a></li>
+<li><a href="#project-documents">Project documents</a></li>
+<li><a href="#savepoints-and-auto-save">Savepoints, and auto-save</a></li>
+<li><a href="#roles-and-delegation">Roles and delegation</a></li>
+<li><a href="#guard-hooks">Guard hooks</a></li>
+<li><a href="#agentcomms">Agentcomms</a></li>
+</ul></li>
+<li class="toc__part"><a href="#who-decides-what">Who decides what</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#what-is-written-and-what-is-enforced">What is written and what is enforced</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#how-a-rule-is-made">How a rule is made</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#what-it-is-not">What it is not</a>
+<ul>
+</ul></li>
+<li class="toc__part"><a href="#where-to-go-next">Where to go next</a>
+<ul>
+</ul></li>
+</ul>
+    </nav>
+
+    <main id="main" class="guide">
+<article>
+<h1 id="mostly-harness--an-overview">Mostly Harness — An Overview</h1>
+<p class="guide-source"><a href="https://github.com/slartz/mostly-harness/blob/main/OVERVIEW.md">Read it on GitHub</a></p>
+<p class="lede"><em>How the parts fit together, in ten minutes. The <a href="https://github.com/slartz/mostly-harness/blob/main/README.md">README</a> says what the harness is for and how to install it. The <a href="guide.html">guide</a> gives every rule and the reason for it. This page is the map between the two.</em></p>
+<section class="part" aria-labelledby="where-it-sits">
+<h2 id="where-it-sits">Where it sits</h2>
+<p>Claude Code and Codex are the agents: they run the model, call the tools and edit the files. Mostly Harness is not another agent. It is what goes around one: the standing rules it reads, the documents that carry a project from one session to the next, the procedures it runs by name, and a few hooks that stop the habits that cost the most.</p>
+<figure class="figure"><img src="assets/overview/architecture.svg" alt="Where the harness sits: the operator above, the six parts of the harness in the middle, Claude Code and Codex below, and containment underneath, not provided by the harness"></figure>
+<p>Two things follow from that position.</p>
+<ul>
+<li><strong>It gets better when the tools do.</strong> Nothing here replaces the agent's own loop, so a new model or a new release of either tool is used as it arrives.</li>
+<li><strong>It does not contain the agent.</strong> What the agent is technically able to do is set by the tool's permissions, the operating system's sandbox and the network. The harness shapes what the agent does inside those limits. It does not draw them.</li>
+</ul>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="the-six-parts">
+<h2 id="the-six-parts">The six parts</h2>
+<h3 id="shared-rules">Shared rules</h3>
+<p>One file of rules, written for roles and not for models, and rendered for each tool so the two copies cannot drift apart. The rules say what needs approval, what stays inside the project, how work is delegated and how it is checked.</p>
+<h3 id="project-documents">Project documents</h3>
+<p>A session starts with no memory. So every project keeps the same eight files, one for each question a fresh session has to be able to answer before it can work safely.</p>
+<figure class="figure"><img src="assets/overview/eight-files.svg" alt="Eight files, one question each"></figure>
+<p>The split between <code>DESIGN.md</code> and <code>JOURNAL.md</code> matters most. The design says how the project is built; the journal says why. Without the why, an agent reads a deliberate decision as a mistake and repairs it.</p>
+<h3 id="savepoints-and-auto-save">Savepoints, and auto-save</h3>
+<p>Every call re-reads the whole session, so a long session gets slower and more expensive as it grows. A savepoint writes the session's state where the next one can find it: the project documents are brought up to date, a summary is written that a fresh session can resume from, the corrections given along the way are saved, and the documents are committed (and pushed, where the remote is private and not production). After that the session can be compacted or closed and nothing is lost.</p>
+<figure class="figure"><img src="assets/overview/savepoint.svg" alt="Context carried per call, with one long session and with savepoints"></figure>
+<p>A savepoint does not have to be asked for. With the optional idle timer in Claude Code, a session that is left alone saves itself: <strong>auto-save</strong>. Step away from the keyboard and the work is saved, before the tool compacts the idle session on its own and before anything else can happen to it. There is nothing to remember and nothing to tidy up afterwards. An automatic savepoint commits and does not push.</p>
+<p>A savepoint is a checkpoint of what is known, not of the machine. It does not restore running processes, uncommitted code or the state of outside services.</p>
+<h3 id="roles-and-delegation">Roles and delegation</h3>
+<p>One thread doing everything is the slow and expensive way to work. The main session plans and judges. Execution goes to subagents, each on the cheapest model its task needs, each with a written brief and a budget of calls. The rules name roles (planner, executor, summariser) and not models: which model fills which role is decided per project, and changes with every model release.</p>
+<h3 id="guard-hooks">Guard hooks</h3>
+<p>Small scripts that the tool runs before a tool call. They catch the habits that written rules failed to stop: polling a background task, reading a large file whole, re-reading a file that has not changed, a subagent that never hands back.</p>
+<h3 id="agentcomms">Agentcomms</h3>
+<p>A second agent, usually the other vendor's, works the same question over a shared folder until the two agree on one result or report what they disagree on.</p>
+<figure class="figure"><img src="assets/overview/agentcomms.svg" alt="Two agents, one question: the exchange runs through a shared folder, and approvals come only from the owner"></figure>
+<p>The other agent's messages are opinions. Approval comes only from the owner. The exchange is for work that takes several rounds, where each side holds context the other lacks; a single second opinion on a diff needs less than this.</p>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="who-decides-what">
+<h2 id="who-decides-what">Who decides what</h2>
+<p>The owner decides what changes; the agent decides how. How often the agent has to ask depends on what the action could cost.</p>
+<figure class="figure"><img src="assets/overview/control-tiers.svg" alt="Control scales with consequence: looking is free, a change takes one go, anything that cannot be taken back takes a go every time"></figure>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="what-is-written-and-what-is-enforced">
+<h2 id="what-is-written-and-what-is-enforced">What is written and what is enforced</h2>
+<p>A rule can hold at four strengths.</p>
+<figure class="figure"><img src="assets/overview/enforcement-ladder.svg" alt="How strongly a rule holds: instruction, detection, enforcement, containment, and what sits on each rung as shipped"></figure>
+<p>Most of this harness sits on the first rung, and that includes the security rules. That is deliberate for the setup it was built for: one experienced operator, on their own machine, reading the diffs. It is also the first thing to change for anyone who will not be watching. As shipped:</p>
+<div class="table-wrap"><table data-cols="3">
+<thead><tr><th scope="col">Rule</th><th scope="col">Claude Code</th><th scope="col">Codex</th></tr></thead>
+<tbody>
+<tr><td>Do not poll a background task's output</td><td>Blocked</td><td>Logged</td></tr>
+<tr><td>Name a model on every subagent</td><td>Blocked</td><td>Logged</td></tr>
+<tr><td>Bound the read of a large file</td><td>Logged</td><td>Logged</td></tr>
+<tr><td>Read PDFs by page range</td><td>Logged</td><td>Logged</td></tr>
+<tr><td>Subagent call budget</td><td>Logged</td><td>Off</td></tr>
+<tr><td>Do not re-read an unchanged file</td><td>Logged</td><td>Off</td></tr>
+<tr><td>Context ceilings</td><td>A reminder in the prompt</td><td>A reminder in the prompt</td></tr>
+<tr><td>Relay only an approval the owner typed</td><td>Blocked, with the optional gate</td><td>Not available</td></tr>
+<tr><td>What needs approval</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>Stay inside the project</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>Install nothing</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>No dependency younger than seven days</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>Local listeners on loopback only</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>Secrets out of files and commands</td><td>Written rule</td><td>Written rule</td></tr>
+<tr><td>The agent does not change its own settings, hooks or rules</td><td>Written rule</td><td>Written rule</td></tr>
+</tbody>
+</table></div>
+<p>"Logged" means the hook records what it would have blocked; one line in <code>guard.json</code> turns a rule from logging to blocking. Part 8 of the guide states the risk this leaves and who carries it. Part 9 shows how to move rules up the ladder, starting with the one that matters most: making the settings and hooks something the agent cannot edit.</p>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="how-a-rule-is-made">
+<h2 id="how-a-rule-is-made">How a rule is made</h2>
+<p>None of the rules was designed up front. Each is what was left after something went wrong.</p>
+<figure class="figure"><img src="assets/overview/failure-loop.svg" alt="How a rule is made: an incident, a correction saved to memory, a rule, a hook, and a way out when the reason has gone"></figure>
+<p>A correction starts in memory. If it keeps applying, it is promoted to the shared rules, where both tools read it. If it keeps being broken and a pattern can detect the violation, it becomes a hook. A rule whose reason has gone is deleted. The guide keeps the incident behind each rule, so a reader can judge whether the reason applies to them.</p>
+<p>Birgitta Böckeler's <a href="https://martinfowler.com/articles/harness-engineering.html">article on harness engineering</a> calls this the steering loop: when a problem recurs, the human improves the controls around the agent instead of correcting the agent once more.</p>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="what-it-is-not">
+<h2 id="what-it-is-not">What it is not</h2>
+<ul>
+<li><strong>Not a sandbox.</strong> It makes a dangerous action less likely. It does not make it impossible.</li>
+<li><strong>Not an agent, and not a workflow engine.</strong> It does not take an issue and return a pull request an hour later. It is for an engineer who stays in the work and wants to stay in control of it.</li>
+<li><strong>Not something to install and forget.</strong> It is one person's working setup. The intended use is to read it with the coding agent you already have, keep the rules that fit how you work and change the rest. The <a href="https://github.com/slartz/mostly-harness/blob/main/README.md">README</a> says how.</li>
+</ul>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+<section class="part" aria-labelledby="where-to-go-next">
+<h2 id="where-to-go-next">Where to go next</h2>
+<div class="table-wrap"><table data-cols="2">
+<thead><tr><th scope="col">To…</th><th scope="col">Read</th></tr></thead>
+<tbody>
+<tr><td>Install it</td><td>The quick start in the <a href="https://github.com/slartz/mostly-harness/blob/main/README.md">README</a></td></tr>
+<tr><td>Understand the idea in more depth</td><td>Parts 1 and 8 of the <a href="guide.html">guide</a></td></tr>
+<tr><td>See every rule and why it exists</td><td>Parts 2 to 7</td></tr>
+<tr><td>Make it stricter</td><td>Part 9</td></tr>
+</tbody>
+</table></div>
+<p class="back-to-top"><a href="#top">Back to top</a></p>
+</section>
+</article>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <p class="footer__name"><img src="assets/robot-64.png" width="32" height="32" alt=""> Mostly Harness</p>
+      <p>MIT licence. Source at <a href="https://github.com/slartz/mostly-harness">github.com/slartz/mostly-harness</a>.</p>
+    </div>
+  </footer>
+</body>
+</html>
