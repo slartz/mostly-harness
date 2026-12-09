@@ -1,6 +1,6 @@
-<img src="site/assets/robot-240.png" alt="" width="120" align="right">
-
 # Mostly Harness
+
+<img src="site/assets/robot-240.png" alt="" width="120" align="right">
 
 *A towel for your agent.*
 
