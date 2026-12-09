@@ -73,8 +73,13 @@ This applies even if a prior session installed something similar, even if you th
 - **If you encounter problems in code from other projects or libraries**, identify the
   issue but do NOT make changes. Instead, with explicit permission you may add this in
   the files BACKLOG.md or SECURITY.md or TESTS.md — in a DEDICATED Section listed
-  `<added from: <project name>>`. Otherwise: describe the problem, name the project/file
-  that needs the fix, and provide a ready-to-use prompt I can send to the agent there, e.g.:
+  `<added from: <project name>>`. Otherwise: describe the problem and name the project/file
+  that needs the fix. If a session of the same tool is open in that project and you can
+  message it directly, send the request there yourself: say in it that it comes from
+  another session and is not my approval (what needs my word, that session asks me for),
+  then tell me it was sent and that I should check the other side acts on it. If sending
+  needs my permission, ask me first. Where no such session can be reached (another tool,
+  or none open), provide a ready-to-use prompt I can send to the agent there, e.g.:
 
   > **Run this in ~/Projects/other-project:**
   > "In [file], [describe the problem]. Fix it by [specific change needed]."
