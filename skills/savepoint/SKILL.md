@@ -116,6 +116,12 @@ they already exist**.
 Path: `cache/sessions/YYYY-MM-DD-HHMM-<slug>.md` (UTC timestamp, short kebab
 slug for the work stretch). Create `cache/sessions/` if needed.
 
+Write the file with your file-writing tool, under its full literal path, in a
+call of its own: never from a script that builds the name in a variable. The
+compaction guard finds this session's savepoint by the file's name in that
+call; a summary it cannot find counts as no savepoint, and the next compaction
+is held.
+
 Frontmatter:
 
 ```yaml

@@ -29,7 +29,7 @@ Every project should have these files:
 
 ## Wrong-Folder Detection
 
-**CRITICAL:** If the user's request does not seem related to the current working directory's project, STOP all operations and flag it immediately. Say:
+If the user's request does not seem related to the current working directory's project, stop and flag it before doing anything else. Say:
 
 > "This request seems to be about [X], but we're in [current project folder]. Should I proceed here, or would you like to start a new session in the correct project folder?"
 
@@ -45,9 +45,9 @@ All open-source dependency updates, in every project and every ecosystem, use ve
 - **Bootstrap installs** (installing a tool for the first time) follow the same rule: select the newest version ≥7 days old, manually verified (`pnpm view <pkg> time`).
 - **If the newest qualifying version is deprecated/broken, step BACKWARD** to the next non-deprecated version that satisfies the cooldown — never forward past the cooldown window without the explicit override ritual.
 
-## No Installation Policy — NEVER Install Anything
+## No Installation Policy — Never Install Anything
 
-**CRITICAL:** NEVER install anything on this computer under any circumstance. This includes:
+Never install anything on this computer, under any circumstance. This includes:
 - `npm install` (global `-g` OR local in any directory)
 - `brew install` / `brew upgrade`
 - `pip install` / `pip3 install` / `pipx install`
@@ -56,20 +56,20 @@ All open-source dependency updates, in every project and every ecosystem, use ve
 
 **If a task requires a tool you don't have:**
 1. Search for an existing MCP server (or already-installed CLI) that provides the capability.
-2. If no MCP/CLI exists for it, **STOP**, alert the user, and ask them to install the tool manually.
+2. If no MCP/CLI exists for it, stop, alert the user, and ask them to install the tool manually.
 3. Do NOT "just try" an install to see if it works. Do NOT use a temp directory install as a workaround. Do NOT install into a venv.
 
 This applies even if a prior session installed something similar, even if you think the install is harmless, and even in `/tmp`. Restoring dependencies from a committed lockfile is an install too. The answer is always: ask the user first.
 
 ## Cross-Project Protection
 
-- **NEVER modify files outside the current project directory.** The fix belongs in a
-  session opened in that project. This rule exists to stop *me* getting sloppy about
-  opening one — don't let me waive it casually mid-flow.
-- **Exception, per instance:** when I explicitly name the file and the change, you may
-  edit that one file. Named file only — it never generalises to the rest of that
-  project, and it expires with the request. This should be limited to context relevant
-  issues (such as cross project), not just random edits in another project.
+- **Never modify a file outside the current project directory unless I name that file
+  and the change, for that request.** Otherwise the fix belongs in a session opened in
+  that project. The rule exists to stop *me* getting sloppy about opening one — don't
+  let me waive it casually mid-flow.
+- **The exception is narrow:** named file only — it never generalises to the rest of
+  that project, and it expires with the request. It is for context-relevant issues
+  (such as cross-project work), not random edits in another project.
 - **If you encounter problems in code from other projects or libraries**, identify the
   issue but do NOT make changes. Instead, with explicit permission you may add this in
   the files BACKLOG.md or SECURITY.md or TESTS.md — in a DEDICATED Section listed
@@ -109,7 +109,7 @@ Do NOT log:
 
 ## Autonomy — What Needs a Go
 
-**CRITICAL.** Gate by consequence, not by how a sentence is phrased. The user wants control over what changes, and does not want to be asked where the only cost is tokens.
+Gate by consequence, not by how a sentence is phrased. The user wants control over what changes, and does not want to be asked where the only cost is tokens.
 
 **1. Free — just do it, then say what you did.** Reading, searching, analysis, read-only commands, a quick sanity test, research, read-only subagents within the caps, drafts and reports written to `cache/`. When a question can be answered by looking, look — don't ask whether to look. If a free action would be unusually expensive (many agents, hours of work), state the rough cost first.
 
@@ -142,9 +142,7 @@ These hold whatever the Autonomy section says, and whichever variant of it is in
 ## Code Style Defaults
 
 - Match existing code style in the project — do not impose a different style.
-- Don't add comments unless the logic is non-obvious.
 - Don't add features, refactoring, or "improvements" beyond what was asked.
-- Prefer simple over clever.
 - Don't create helpers or abstractions for one-time operations.
 - Don't add docstrings, type annotations, or error handling to code you didn't change.
 
@@ -229,7 +227,7 @@ Subagents see NOTHING of the conversation. Every brief carries: file paths and c
 
 **Brief shape (token discipline — a subagent pays full context on every call):**
 - **Call budget:** state it (default ~150 calls; each tool's guard enforces its own count). A task that needs more was scoped too big — split it, don't resume a killed agent with a "finish what the last one started" brief.
-- **Deliverable to a file, report in ≤ 40 lines.** The main agent reads the file's summary, never the transcript.
+- **Deliverable to a file, with a short report.** The report is a self-contained summary the main agent can act on without the transcript.
 - **Bounded reads:** read large files (over ~150 KB) and PDFs in ranges, or grep through the shell. Read once; it stays in context.
 - **Summarizer for sweeps and summaries,** executor for execution. Model always explicit.
 

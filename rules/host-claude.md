@@ -10,7 +10,7 @@
 
 - **The main session runs on Fable by default.** Never below high effort on any model.
 - **When an Opus session is the master,** upward is gated: it may spawn Fable without asking for a judgment deliverable, capped at 2 such spawns per session; beyond that, or anything execution-shaped, say it's needed and ask. Only the master spawns Fable — subagents never do.
-- Rationale: capability ceiling matters for insight-limited work (planning, hard design); harness diligence matters for execution — Opus outperforms Fable on long-horizon agentic execution, so routing execution to Opus is correctness, not economy.
+- Rationale: the most capable model goes where insight is the limit (planning, hard design); execution goes to the cheaper tier, which handles tight-spec work well and keeps cost down.
 - **Max is not a better xhigh** — it's variance reduction for one critical shot and can actively overthink. Use sparingly.
 - Defaults assume a normal week; the user may declare a tight/loose week to shift everything a notch.
 - **Effort per spawn:** the Agent tool takes `effort` as well as `model`. Leave it unset for routine work — the subagent then runs at the session's level (high by default). Set `xhigh` on a spawn for hard planning, debugging or review; `max` only on the user's word. Never set a spawn below high.
