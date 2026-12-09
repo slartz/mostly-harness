@@ -2,6 +2,8 @@
 {
   "name": "mostly-harness-site",
   "compatibility_date": "2026-12-01",
+  // Without this, every deploy switches the workers.dev address back on.
+  "workers_dev": false,
   "assets": {
     "directory": "./site"
   }
